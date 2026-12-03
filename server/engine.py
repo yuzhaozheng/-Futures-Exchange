@@ -1,0 +1,293 @@
+"""引擎：K 线收盘触发信号 → 记录/告警 → 模拟盘自动执行。
+
+原则：
+- 只用「已收盘」的 K 线做决策，避免信号闪烁与未来函数
+- 实盘永不自动下单，自动交易仅作用于模拟盘
+- 每日亏损超限自动暂停自动交易并告警
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Any, Optional
+
+from . import strategies as st
+from .config import Config
+from .live import LiveBroker
+from .market import INTERVAL_SEC, MarketFeed
+from .paper import PaperBroker, PaperError
+
+log = logging.getLogger("engine")
+
+
+class Engine:
+    def __init__(self, config: Config, market: MarketFeed, paper: PaperBroker, live: LiveBroker):
+        self.config = config
+        self.market = market
+        self.paper = paper
+        self.live = live
+        self.last_bar_t = 0
+        self.last_signal: Optional[dict[str, Any]] = None
+        self.last_eval_ts = 0.0
+        self.last_entry_ts = 0.0
+        self.auto_paused_reason = ""
+        self.auto_note = "自动交易关闭"
+        self._task: Optional[asyncio.Task] = None
+        self._armed = {"price_hi": True, "price_lo": True, "rsi_hi": True, "rsi_lo": True}
+        self._live_task: Optional[asyncio.Task] = None
+        self._stopping = False
+
+    async def start(self) -> None:
+        self._task = asyncio.create_task(self._run(), name="engine-loop")
+        self._live_task = asyncio.create_task(self._live_loop(), name="live-loop")
+
+    async def stop(self) -> None:
+        self._stopping = True
+        for t in (self._task, self._live_task):
+            if t:
+                t.cancel()
+
+    # ---------------- 主循环 ----------------
+    async def _run(self) -> None:
+        await asyncio.sleep(0.5)
+        while not self._stopping:
+            try:
+                await self._tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("engine tick 失败")
+            await asyncio.sleep(1.0)
+
+    async def _live_loop(self) -> None:
+        while not self._stopping:
+            try:
+                cfg = self.config.data()
+                if cfg["live"]["enabled"] and cfg["live"].get("api_key"):
+                    await self.live.account()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.debug("live poll 失败", exc_info=True)
+            await asyncio.sleep(15.0)
+
+    async def _tick(self) -> None:
+        cfg = self.config.data()
+        interval = cfg["engine"]["interval"]
+        if self.market.active_interval != interval:
+            self.market.active_interval = interval
+        price = self.market.last_price
+
+        if price > 0:
+            closed = self.paper.check_protection(price)
+            if closed:
+                pnl = sum(c["pnl"] for c in closed)
+                self.paper.add_alert(
+                    "warn" if pnl < 0 else "info", "trade",
+                    f"{'止损' if pnl < 0 else '止盈'}平仓 #{closed[0]['id']} @ {price:,.2f}，盈亏 {pnl:+,.2f} USDT",
+                )
+            self.paper.record_equity(price)
+            self._check_price_alerts(price, cfg)
+
+        rows = self.market.closed_candles(interval, 800)
+        if rows and cfg["engine"]["enabled"]:
+            last_t = rows[-1]["t"]
+            if last_t != self.last_bar_t:
+                self.last_bar_t = last_t
+                await self._evaluate(rows, cfg, interval)
+
+    # ---------------- 评估 ----------------
+    async def _evaluate(self, rows: list[dict[str, Any]], cfg: dict[str, Any], interval: str) -> None:
+        def work():
+            ctx = st.build_context(rows, cfg)
+            return st.evaluate(ctx, cfg), ctx
+
+        sig, ctx = await asyncio.to_thread(work)
+        sig["bar_time"] = int(rows[-1]["t"])
+        sig["interval"] = interval
+        sig["closed"] = True
+        prev = self.last_signal
+        self.last_signal = sig
+        self.last_eval_ts = time.time()
+
+        changed = prev is None or prev.get("side") != sig["side"]
+        acted = False
+        if changed:
+            self.paper.record_signal(sig, acted=False, symbol=self.market.symbol)
+            if cfg["alerts"].get("signal_alert") and prev is not None:
+                arrow = {"LONG": "转多", "SHORT": "转空", "FLAT": "转中性"}[sig["side"]]
+                level = "info" if sig["side"] == "FLAT" else "signal"
+                self.paper.add_alert(
+                    level, "signal",
+                    f"综合信号{arrow} · 评分 {sig['score']:+.1f}（阈值 ±{sig['threshold']:.0f}）· "
+                    f"价格 {sig['price']:,.2f} · {sig['regime']['trend']}",
+                )
+        self._check_rsi_alerts(cfg)
+        if cfg["engine"]["auto_trade"]:
+            await self._auto_trade(sig, cfg)
+        else:
+            self.auto_note = "自动交易关闭"
+
+    async def force_evaluate(self) -> Optional[dict[str, Any]]:
+        cfg = self.config.data()
+        rows = self.market.closed_candles(cfg["engine"]["interval"], 800)
+        if not rows:
+            return None
+        self.last_bar_t = rows[-1]["t"]
+        await self._evaluate(rows, cfg, cfg["engine"]["interval"])
+        return self.last_signal
+
+    # ---------------- 自动交易（仅模拟盘） ----------------
+    async def _auto_trade(self, sig: dict[str, Any], cfg: dict[str, Any]) -> None:
+        price = self.market.last_price or sig["price"]
+        acct = self.paper.snapshot(price)
+        if acct["equity"] <= 0:
+            self.auto_note = "权益耗尽，自动交易停止"
+            return
+        if self.paper.daily_loss_breached(acct["equity"]):
+            if self.auto_paused_reason != "daily_loss":
+                self.auto_paused_reason = "daily_loss"
+                self.paper.add_alert(
+                    "risk", "risk",
+                    f"当日亏损达到 {cfg['risk']['max_daily_loss_pct']:.1f}% 上限，自动交易已暂停"
+                    f"（权益 {acct['equity']:,.2f}）",
+                )
+            self.auto_note = "触发当日亏损上限，暂停"
+            return
+        if self.auto_paused_reason == "daily_loss":
+            self.auto_paused_reason = ""
+            self.paper.add_alert("info", "risk", "当日风险恢复，自动交易重新启用")
+
+        pos = self.paper.positions(True)
+        want = sig["side"]
+        if want == "FLAT":
+            if pos and cfg["engine"].get("close_on_flat", True):
+                closed = self.paper.close_position(price=price, reason="信号转中性")
+                self.paper.add_alert("info", "trade", f"信号转中性，平仓 #{closed[0]['id']} @ {price:,.2f}")
+                self.auto_note = "信号中性 → 已平仓"
+            else:
+                self.auto_note = "信号中性，空仓等待"
+            return
+
+        if pos and pos[0]["side"] != want:
+            closed = self.paper.close_position(price=price, reason="反向信号")
+            self.paper.add_alert(
+                "warn", "trade",
+                f"反向信号，平仓 #{closed[0]['id']} 盈亏 {sum(c['pnl'] for c in closed):+,.2f}",
+            )
+            pos = []
+            need = float(cfg["engine"]["threshold"]) + float(cfg["engine"].get("min_score_flip", 0))
+            if abs(float(sig["score"])) < need:
+                self.auto_note = "反向信号强度不足，已平仓不反手"
+                return
+
+        if not pos:
+            cd = int(cfg["engine"]["cooldown_bars"]) * INTERVAL_SEC.get(sig["interval"], 300)
+            if self.last_entry_ts and time.time() - self.last_entry_ts < cd:
+                self.auto_note = "冷却中，等待下一根 K 线"
+                return
+            stop = sig.get("stop_loss")
+            if not stop:
+                self.auto_note = "缺少止损价，跳过"
+                return
+            try:
+                p = self.paper.open_position(
+                    side=want,
+                    price=price,
+                    stop=stop,
+                    take_profit=sig.get("take_profit"),
+                    risk_pct=float(cfg["risk"]["risk_per_trade_pct"]),
+                    leverage=float(cfg["paper"]["leverage"]),
+                    strategy="composite",
+                    symbol=self.market.symbol,
+                    note=f"信号 {sig['score']:+.1f}",
+                )
+                self.last_entry_ts = time.time()
+                self.paper.add_alert(
+                    "signal", "trade",
+                    f"模拟盘开{('多' if want == 'LONG' else '空')} {p['qty']:.4f} ETH @ {price:,.2f}"
+                    f" · 止损 {stop:,.2f} · 评分 {sig['score']:+.1f}",
+                )
+                self.auto_note = f"已自动开仓 {want}"
+            except PaperError as exc:
+                self.auto_note = f"开仓失败：{exc}"
+        else:
+            self.auto_note = f"持仓中 {want}，等待离场信号"
+
+    # ---------------- 告警 ----------------
+    def _check_price_alerts(self, price: float, cfg: dict[str, Any]) -> None:
+        a = cfg["alerts"]
+        upper, lower = float(a.get("price_upper") or 0), float(a.get("price_lower") or 0)
+        if upper > 0:
+            if price >= upper and self._armed["price_hi"]:
+                self._armed["price_hi"] = False
+                self.paper.add_alert("warn", "price", f"价格上破 {upper:,.2f}，现价 {price:,.2f}")
+            elif price < upper * 0.997:
+                self._armed["price_hi"] = True
+        if lower > 0:
+            if price <= lower and self._armed["price_lo"]:
+                self._armed["price_lo"] = False
+                self.paper.add_alert("warn", "price", f"价格下破 {lower:,.2f}，现价 {price:,.2f}")
+            elif price > lower * 1.003:
+                self._armed["price_lo"] = True
+
+    def _check_rsi_alerts(self, cfg: dict[str, Any]) -> None:
+        sig = self.last_signal
+        if not sig:
+            return
+        r = (sig.get("indicators") or {}).get("rsi")
+        if r is None:
+            return
+        hi, lo = float(cfg["alerts"]["rsi_upper"]), float(cfg["alerts"]["rsi_lower"])
+        if r >= hi and self._armed["rsi_hi"]:
+            self._armed["rsi_hi"] = False
+            self.paper.add_alert("warn", "rsi", f"RSI 进入超买区 {r:.1f}（阈值 {hi:.0f}），注意回调风险")
+        elif r < hi - 3:
+            self._armed["rsi_hi"] = True
+        if r <= lo and self._armed["rsi_lo"]:
+            self._armed["rsi_lo"] = False
+            self.paper.add_alert("warn", "rsi", f"RSI 进入超卖区 {r:.1f}（阈值 {lo:.0f}），关注反弹机会")
+        elif r > lo + 3:
+            self._armed["rsi_lo"] = True
+
+    # ---------------- 快照 ----------------
+    def snapshot(self) -> dict[str, Any]:
+        cfg = self.config.data()
+        price = self.market.last_price
+        interval = cfg["engine"]["interval"]
+        sec = INTERVAL_SEC.get(interval, 300)
+        now = time.time()
+        bar_close_in = int(sec - (now % sec))
+        acct = self.paper.snapshot(price)
+        status = self.market.status()
+        return {
+            "ts": int(now),
+            "symbol": self.market.symbol,
+            "price": price,
+            "prev_price": self.market.prev_price,
+            "ticker": {
+                "change_pct": self.market.ticker.get("change_percentage"),
+                "volume_24h_quote": self.market.ticker_rest.get("volume_24h_quote"),
+                "high_24h": self.market.ticker_rest.get("high_24h"),
+                "low_24h": self.market.ticker_rest.get("low_24h"),
+            },
+            "status": status,
+            "signal": self.last_signal,
+            "account": acct,
+            "engine": {
+                "enabled": cfg["engine"]["enabled"],
+                "auto_trade": cfg["engine"]["auto_trade"],
+                "interval": interval,
+                "threshold": cfg["engine"]["threshold"],
+                "last_eval": int(self.last_eval_ts) if self.last_eval_ts else 0,
+                "bar_close_in": bar_close_in,
+                "auto_note": self.auto_note,
+                "paused_reason": self.auto_paused_reason,
+            },
+            "meta": self.market.market_meta(),
+            "alerts": self.paper.alerts(12),
+            "live": self.live.status(),
+            "fills": self.paper.fills(8),
+            "equity_history": self.paper.equity_history(120),
+        }

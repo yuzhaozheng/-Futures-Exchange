@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ETH 监控 · 策略台 | Gate USDT 永续</title>
+<meta name="theme-color" content="#060a11" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b9dff'/%3E%3Ctext x='16' y='23' font-size='19' font-family='Georgia,serif' text-anchor='middle' fill='%230a111c'%3E%CE%9E%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">Ξ</div>
+    <div class="brand-text">
+      <div class="brand-name">ETH 监控 · 策略台</div>
+      <div class="brand-sub">GATE <span class="dot-sep">·</span> USDT 永续</div>
+    </div>
+  </div>
+
+  <div class="price-block">
+    <div class="price" id="hPrice">--</div>
+    <div class="price-meta">
+      <span id="hChange" class="chg">--</span>
+      <span class="muted">24h</span>
+    </div>
+  </div>
+
+  <div class="chips" id="chips">
+    <div class="chip"><span>标记价</span><b id="hMark">--</b></div>
+    <div class="chip"><span>24H 高</span><b id="hHigh">--</b></div>
+    <div class="chip"><span>24H 低</span><b id="hLow">--</b></div>
+    <div class="chip adv"><span>资金费率</span><b id="hFunding">--</b></div>
+    <div class="chip adv"><span>持仓量</span><b id="hOi">--</b></div>
+    <div class="chip adv"><span>多空比</span><b id="hLsr">--</b></div>
+    <div class="chip adv"><span>盘口失衡</span><b id="hImb">--</b></div>
+  </div>
+
+  <div class="top-right">
+    <div class="ws-status" id="wsStatus"><i id="wsDot"></i><span id="wsText">连接中</span></div>
+    <div class="mode-switch" id="modeSwitch">
+      <button data-mode="beginner" class="active">新手模式</button>
+      <button data-mode="pro">专业模式</button>
+    </div>
+    <div class="clock" id="clock">--:--:--</div>
+    <button class="btn ghost small" id="btnHelp" title="名词解释 / 新手引导">?</button>
+    <button class="btn ghost small" id="btnSettings">设置</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel chart-panel">
+    <div class="chart-toolbar">
+      <div class="seg" id="intervalSeg"></div>
+      <div class="tool-group">
+        <label class="check"><input type="checkbox" id="cbEma" checked /> EMA</label>
+        <label class="check"><input type="checkbox" id="cbBoll" /> BOLL</label>
+        <label class="check"><input type="checkbox" id="cbEma200" checked /> EMA200</label>
+      </div>
+      <div class="tool-group right">
+        <select id="oscSelect" class="select small">
+          <option value="macd">副图 MACD</option>
+          <option value="rsi">副图 RSI</option>
+        </select>
+        <span class="muted small" id="chartStamp">--</span>
+        <button class="btn ghost small" id="btnRefresh">刷新</button>
+      </div>
+    </div>
+    <div id="mainChart" class="chart"></div>
+    <div class="chart-legend" id="chartLegend">
+      <span class="lg"><i style="background:#f0b90b"></i>EMA 快线</span>
+      <span class="lg"><i style="background:#5b9dff"></i>EMA 慢线</span>
+      <span class="lg"><i style="background:#a78bfa"></i>EMA200</span>
+      <span class="lg"><i style="background:#5b6d85"></i>BOLL</span>
+      <span class="lg"><i class="tri up"></i>开多 / 平空</span>
+      <span class="lg"><i class="tri down"></i>开空 / 平多</span>
+      <span class="muted small" id="legendMeta"></span>
+    </div>
+  </section>
+
+  <aside class="sidebar">
+    <section class="panel guide-panel beginner-only">
+      <div class="panel-head">
+        <span>现在该做什么</span>
+        <span class="pill" id="guideSide">等待信号</span>
+      </div>
+      <div class="guide-body">
+        <div class="guide-action" id="guideAction">正在读取行情…</div>
+        <div class="guide-sub" id="guideSub">系统每根 K 线收盘后更新一次建议</div>
+        <div class="guide-meter">
+          <div class="guide-meter-track">
+            <i id="guideFill"></i>
+            <span class="guide-thr l" id="guideThrL"></span>
+            <span class="guide-thr r" id="guideThrR"></span>
+          </div>
+          <div class="guide-meter-labels">
+            <span>看跌</span><span id="guideScore">0</span><span>看涨</span>
+          </div>
+        </div>
+        <ul class="guide-reasons" id="guideReasons"></ul>
+        <div class="guide-cta">
+          <label class="switch big">
+            <input type="checkbox" id="cbAutoSimple" />
+            <span>自动模拟交易</span>
+          </label>
+          <span class="hint">仅使用虚拟资金，不会动真钱</span>
+        </div>
+        <div class="guide-risk" id="guideRisk"></div>
+      </div>
+    </section>
+
+    <section class="panel signal-panel pro-only">
+      <div class="panel-head">
+        <span>综合信号</span>
+        <span class="pill" id="sigBarTime">等待数据</span>
+      </div>
+      <div class="signal-main">
+        <div class="sig-side flat" id="sigSide">观望</div>
+        <div class="sig-score" title="5 个策略按权重合成的总分：正数偏涨，负数偏跌，绝对值越大越一致">
+          <b id="sigScore">0.0</b>
+          <span>综合评分 ±100</span>
+        </div>
+        <div class="sig-conf" title="评分离 0 越远，方向越明确">
+          <b id="sigConf">0%</b>
+          <span>置信度</span>
+        </div>
+      </div>
+      <div class="gauge" title="金色竖线是触发门槛，评分越过门槛才会给出方向">
+        <div class="gauge-track">
+          <div class="gauge-zero"></div>
+          <div class="gauge-fill" id="sigFill"></div>
+          <div class="gauge-thr thr-l" id="sigThrL"></div>
+          <div class="gauge-thr thr-r" id="sigThrR"></div>
+        </div>
+        <div class="gauge-labels"><span>-100</span><span>阈值</span><span>0</span><span>阈值</span><span>+100</span></div>
+      </div>
+      <div class="sig-chips" id="sigChips"></div>
+      <div class="sig-levels">
+        <div title="价格跌到这里就认错离场，系统按 ATR 计算"><span>建议止损</span><b id="sigSl">--</b></div>
+        <div title="价格到这里就落袋为安"><span>建议止盈</span><b id="sigTp">--</b></div>
+        <div title="行情和信号每根 K 线收盘更新一次"><span>下一根收盘</span><b id="sigCountdown">--</b></div>
+      </div>
+      <div class="sig-meta" id="sigMeta">等待 K 线收盘后生成信号</div>
+      <div class="auto-row">
+        <label class="switch">
+          <input type="checkbox" id="cbEngine" checked />
+          <span>引擎</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="cbAuto" />
+          <span>自动交易</span>
+        </label>
+        <span class="auto-note" id="autoNote">--</span>
+      </div>
+    </section>
+
+    <section class="panel strategy-panel">
+      <div class="panel-head"><span>策略投票</span><span class="muted small" id="stratSummary">--</span></div>
+      <div class="beginner-note beginner-only">绿色=看涨，红色=看跌。点任意一行可展开依据。</div>
+      <div id="strategyList" class="strategy-list"></div>
+    </section>
+
+    <section class="panel account-panel">
+      <div class="panel-head">
+        <span>模拟账户</span>
+        <span class="muted small" id="accMode">10,000 USDT 起始</span>
+      </div>
+      <div class="kv-grid">
+        <div><span>权益</span><b id="accEquity">--</b></div>
+        <div class="adv-kv"><span>可用保证金</span><b id="accFree">--</b></div>
+        <div><span>浮动盈亏</span><b id="accUpnl">--</b></div>
+        <div><span>累计收益</span><b id="accRet">--</b></div>
+        <div class="adv-kv" title="赚钱的交易占比 / 已平仓交易笔数"><span>胜率 / 交易</span><b id="accWin">--</b></div>
+        <div class="adv-kv" title="总盈利 ÷ 总亏损，大于 1 才可能长期赚钱"><span>盈亏比</span><b id="accPf">--</b></div>
+      </div>
+      <div id="posBox" class="pos-box"></div>
+      <div class="row-actions">
+        <button class="btn ghost small" id="btnCloseAll">一键平仓</button>
+        <button class="btn ghost small" id="btnReset">重置账本</button>
+        <span class="muted small" id="liveTag">实盘未启用</span>
+      </div>
+    </section>
+
+    <section class="panel pro-only">
+      <div class="panel-head"><span>快捷下单</span><span class="pill warn" id="orderPill">模拟</span></div>
+      <div class="seg side-seg" id="sideSeg">
+        <button data-side="LONG" class="active">做多</button>
+        <button data-side="SHORT">做空</button>
+      </div>
+      <div class="form-2">
+        <label>风险占比 %<input id="ordRisk" type="number" step="0.1" min="0.1" value="1" /></label>
+        <label>杠杆<input id="ordLev" type="number" step="1" min="1" value="3" disabled /></label>
+      </div>
+      <div class="form-2">
+        <label>止损价<input id="ordStop" type="number" step="0.01" /></label>
+        <label>止盈价<input id="ordTp" type="number" step="0.01" /></label>
+      </div>
+      <div class="order-calc" id="ordCalc">预计 0.0000 ETH · 名义 0 USDT · 保证金 0 USDT</div>
+      <button class="btn primary block" id="btnOrder">模拟开仓</button>
+      <div class="hint">仓位由「权益 × 风险占比 ÷ 止损距离」计算，单仓风控。</div>
+    </section>
+
+    <section class="panel beginner-only quick-panel">
+      <div class="panel-head"><span>用虚拟资金试一笔</span><span class="pill">模拟</span></div>
+      <div class="quick-side" id="quickSide">
+        <button data-qside="LONG" class="active">
+          <b>看涨</b><span>买入 ETH</span>
+        </button>
+        <button data-qside="SHORT">
+          <b>看跌</b><span>卖出 ETH</span>
+        </button>
+      </div>
+      <div class="quick-risk">
+        <span class="quick-risk-label">每笔最多亏</span>
+        <div class="seg" id="riskSeg">
+          <button data-risk="0.5" class="active">0.5%</button>
+          <button data-risk="1">1%</button>
+          <button data-risk="2">2%</button>
+        </div>
+      </div>
+      <div class="quick-calc" id="quickCalc">选一个方向，系统会自动算好仓位和止损。</div>
+      <button class="btn primary block" id="btnQuickTrade" disabled>模拟下单</button>
+      <div class="hint">止损止盈会自动设置，你不需要自己算。下单后在「模拟账户」里查看持仓。</div>
+    </section>
+
+    <section class="panel alerts-panel">
+      <div class="panel-head">
+        <span>告警</span>
+        <span class="row-actions tight">
+          <button class="btn ghost tiny" id="btnAck">已读</button>
+          <button class="btn ghost tiny" id="btnSound">声音 开</button>
+        </span>
+      </div>
+      <div id="alertList" class="alerts"><div class="empty">暂无告警</div></div>
+      <div class="hint" id="alertRuleHint">价格/RSI 告警可在「设置」中配置</div>
+    </section>
+  </aside>
+</main>
+
+<section class="panel backtest-panel">
+  <div class="panel-head">
+    <span>策略回测 · 参数寻优</span>
+    <span class="muted small">Gate 历史 K 线 · 含手续费与滑点 · 下一根开盘成交（防未来函数）</span>
+  </div>
+  <div class="bt-simple beginner-only">
+    <div class="bt-simple-text">
+      <b>这套策略历史上赚钱吗？</b>
+      <span>用最近 800 根 1 小时 K 线快速测一遍，几十毫秒出结果。</span>
+    </div>
+    <button class="btn primary" id="btnSimpleTest">开始测试</button>
+  </div>
+  <div class="pro-only">
+  <div class="form-grid">
+    <label>周期<select id="btInterval" class="select"></select></label>
+    <label>K线数量<input id="btLimit" type="number" min="120" max="1500" value="800" /></label>
+    <label>策略<select id="btStrategy" class="select"></select></label>
+    <label>初始资金<input id="btEquity" type="number" min="100" value="10000" /></label>
+    <label>信号阈值<input id="btThreshold" type="number" min="5" max="95" value="38" /></label>
+    <label>单笔风险 %<input id="btRisk" type="number" step="0.1" min="0.1" value="1" /></label>
+    <label>ATR 止损倍数<input id="btStop" type="number" step="0.1" min="0.3" value="2" /></label>
+    <label>盈亏比<input id="btRr" type="number" step="0.1" min="0.3" value="2" /></label>
+    <label>移动止损 ATR<input id="btTrail" type="number" step="0.5" min="0" value="0" /></label>
+    <label>寻优目标<select id="btObjective" class="select">
+      <option value="calmar">Calmar（收益/回撤）</option>
+      <option value="return">总收益率</option>
+      <option value="profit_factor">盈亏比</option>
+      <option value="sharpe">夏普</option>
+    </select></label>
+    <div class="form-buttons">
+      <button class="btn primary" id="btnBacktest">运行回测</button>
+      <button class="btn ghost" id="btnOptimize">参数寻优</button>
+    </div>
+  </div>
+  </div>
+  <div class="bt-simple-verdict beginner-only" id="btSimpleVerdict">
+    还不知道？点上面的「开始测试」，用历史数据模拟一遍，再决定要不要用这套策略。
+  </div>
+  <div class="bt-metrics" id="btMetrics"></div>
+  <div class="bt-body">
+    <div id="equityChart" class="eq-chart"></div>
+    <div class="bt-table-wrap" id="btTable"></div>
+  </div>
+  <div class="hint" id="btNote">先选好周期与策略，点击「运行回测」。寻优为小网格搜索，结果需用不同时间段复核。</div>
+</section>
+
+<footer class="foot">
+  仅用于研究与教学，不构成任何投资建议。实盘交易请在 Gate 官方核实接口权限与风控，自行承担全部风险。
+</footer>
+
+<div class="modal" id="settingsModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <span>设置</span>
+      <button class="btn ghost tiny" id="btnCloseSettings">关闭</button>
+    </div>
+    <div class="modal-body" id="settingsForm"></div>
+    <div class="modal-foot">
+      <span class="hint">实盘 Key 仅保存在本机 data/config.json；留空表示不修改。</span>
+      <button class="btn primary" id="btnSaveSettings">保存并应用</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="welcomeModal">
+  <div class="modal-card welcome-card">
+    <div class="welcome-hero">
+      <div class="welcome-mark">Ξ</div>
+      <div>
+        <h2>3 步看懂这个页面</h2>
+        <p>这是以太坊（Gate USDT 永续）的监控与策略台。先看建议，再用虚拟资金练手，最后用回测验证。</p>
+      </div>
+    </div>
+    <div class="welcome-steps">
+      <div>
+        <i>1</i>
+        <b>看「现在该做什么」</b>
+        <span>系统综合 5 个指标给出一句话建议：绿色偏看涨，红色偏看跌，灰色建议观望。</span>
+      </div>
+      <div>
+        <i>2</i>
+        <b>用虚拟资金试一笔</b>
+        <span>选「看涨 / 看跌」和最多亏多少，点一下就能模拟买卖，止损止盈自动设置，不会动真钱。</span>
+      </div>
+      <div>
+        <i>3</i>
+        <b>回测验证再决定</b>
+        <span>「历史表现测试」告诉你这套策略过去赚不赚钱、最大回撤多少、胜率多高。</span>
+      </div>
+    </div>
+    <div class="welcome-foot">
+      <ul>
+        <li>自动交易默认关闭，需要你手动开启，而且只作用于模拟账户</li>
+        <li>实盘功能默认关闭，必须配置 Gate API Key 并二次确认</li>
+        <li>随时可以切换到「专业模式」查看全部参数</li>
+      </ul>
+      <div class="welcome-actions">
+        <button class="btn ghost" id="btnWelcomeGlossary">先看名词解释</button>
+        <button class="btn primary" id="btnWelcomeStart">开始使用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="glossaryModal">
+  <div class="modal-card glossary-card">
+    <div class="modal-head">
+      <span>名词解释</span>
+      <button class="btn ghost tiny" id="btnCloseGlossary">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="glossary">
+        <div><b>综合评分</b><span>5 个策略各自打分（-100 到 +100），按权重合成。正数偏涨，负数偏跌，绝对值越大越一致。</span></div>
+        <div><b>阈值 / 门槛</b><span>评分超过这个数才认为方向明确。门槛越高，信号越少但越保守。</span></div>
+        <div><b>做多 / 做空</b><span>做多=先买入，涨了赚钱；做空=先卖出，跌了赚钱。合约两个方向都能做。</span></div>
+        <div><b>止损 / 止盈</b><span>止损是认错离场的价格，止盈是落袋为安的价格。系统按 ATR 自动给出。</span></div>
+        <div><b>ATR</b><span>近 14 根 K 线的平均波动幅度。波动越大，止损放得越宽，仓位也会更小。</span></div>
+        <div><b>ADX</b><span>趋势强度指标（0-100）。高于 25 通常代表有明显趋势，低于 20 多为震荡。</span></div>
+        <div><b>RSI</b><span>0-100 的强弱指标。低于 30 叫超卖（可能反弹），高于 70 叫超买（可能回调）。</span></div>
+        <div><b>MACD</b><span>用两条均线的差看动能。柱体由负转正常被称为「金叉」，反之「死叉」。</span></div>
+        <div><b>EMA / 布林带</b><span>均线看趋势方向；布林带上下轨衡量价格是否偏离常态。</span></div>
+        <div><b>资金费率</b><span>永续合约多空双方每 8 小时互相支付的费用。正值表示多头付给空头。</span></div>
+        <div><b>持仓量 / 多空比</b><span>持仓量反映市场参与度；多空比反映主动买卖的力量对比。</span></div>
+        <div><b>盘口失衡</b><span>买盘挂单减卖盘挂单的占比。正值说明买盘更厚，负值说明卖压更重。</span></div>
+        <div><b>胜率 / 盈亏比</b><span>胜率=赚钱的交易占比；盈亏比=总盈利÷总亏损，大于 1 才可能长期赚钱。</span></div>
+        <div><b>最大回撤</b><span>账户从最高点跌下来的最大幅度，用来衡量最难受的时候有多难受。</span></div>
+        <div><b>夏普 / Calmar</b><span>夏普衡量单位波动的收益；Calmar=年化收益÷最大回撤，越高越稳。</span></div>
+        <div><b>杠杆 / 保证金 / 强平</b><span>杠杆放大盈亏；保证金是占用资金；亏损到一定程度会被强制平仓。</span></div>
+        <div><b>模拟盘 / 实盘</b><span>模拟盘用虚拟资金，随便练；实盘是真钱，需要 API Key，风险自负。</span></div>
+        <div><b>手续费 / 滑点</b><span>每次成交都要付手续费；滑点是实际成交价与预期价的差，回测已计入。</span></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="hint">看不懂某块内容？切回新手模式，界面会自动简化。</span>
+      <button class="btn primary" id="btnGlossaryStart">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="/static/vendor/echarts.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
