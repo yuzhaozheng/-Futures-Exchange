@@ -1,4 +1,4 @@
-﻿/* eslint-disable no-undef */
+/* eslint-disable no-undef */
 "use strict";
 
 /* =========================================================================
@@ -1348,6 +1348,7 @@ const CFG_LABELS = {
   "alerts.price_upper": "价格上限告警（0=关）", "alerts.price_lower": "价格下限告警（0=关）",
   "alerts.rsi_upper": "RSI 超买阈值", "alerts.rsi_lower": "RSI 超卖阈值",
   "alerts.signal_alert": "信号翻转告警", "alerts.sound": "声音提醒",
+  "notify.enabled": "启用 Server酱", "notify.min_level": "推送级别", "notify.sendkey": "SendKey",
   "strategies.trend.fast": "快线 EMA", "strategies.trend.slow": "慢线 EMA",
   "strategies.trend.trend_filter": "趋势过滤 EMA", "strategies.trend.adx_min": "ADX 门槛",
   "strategies.macd.fast": "MACD 快", "strategies.macd.slow": "MACD 慢", "strategies.macd.signal": "MACD 信号",
@@ -1369,6 +1370,14 @@ function fieldHtml(path, value) {
       `<option value="${iv}" ${iv === value ? "selected" : ""}>${iv.toUpperCase()}</option>`).join("");
     return `<label>${label}<select class="select" data-path="${path}" data-type="text">${opts}</select></label>`;
   }
+  if (path === "notify.min_level") {
+    const items = [["info", "全部"], ["signal", "信号及以上"], ["warn", "告警及以上"], ["risk", "仅风险"]];
+    const opts = items.map(([v, t]) =>
+      `<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`).join("");
+    return `<label>${label}<select class="select" data-path="${path}" data-type="text">${opts}</select></label>`;
+  }
+  const secret = path === "notify.sendkey";
+  if (secret && typeof value === "string" && value.includes("••")) value = "";
   if (typeof value === "boolean") {
     return `<label class="check" style="flex-direction:row;align-items:center;gap:7px;padding-top:14px">
       <input type="checkbox" data-path="${path}" data-type="bool" ${value ? "checked" : ""}/> ${label}</label>`;

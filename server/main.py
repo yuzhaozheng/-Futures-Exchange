@@ -21,6 +21,7 @@ from .engine import Engine
 from .gate import GateClient, GateError
 from .live import LiveBroker, LiveError
 from .market import INTERVAL_SEC, INTERVALS, MarketFeed
+from .notify import Notifier
 from .paper import PaperBroker, PaperError
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -44,6 +45,7 @@ client = GateClient(settle=_initial_cfg["settle"], key=_initial_cfg["live"]["api
 market = MarketFeed(_initial_cfg, client)
 live = LiveBroker(_initial_cfg, client)
 engine = Engine(config, market, paper, live)
+notifier = Notifier(config, paper, market)
 
 _backtest_lock = asyncio.Lock()
 _optimize_lock = asyncio.Lock()
@@ -68,6 +70,10 @@ def _public_cfg(cfg: dict[str, Any]) -> dict[str, Any]:
     out["live"]["api_key"] = (f"••••{key[-4:]}" if key else "")
     out["live"]["api_secret"] = ("••••••••" if secret else "")
     out["live"]["has_secret"] = bool(secret)
+
+    sendkey = out["notify"].get("sendkey") or ""
+    out["notify"]["sendkey"] = "••••••••" if sendkey else ""
+    out["notify"]["configured"] = bool(sendkey)
     return out
 
 
@@ -78,12 +84,14 @@ async def lifespan(app: FastAPI):
     await market.start()
     await live.refresh_contract()
     await engine.start()
+    await notifier.start()
     try:
         await engine.force_evaluate()
     except Exception:  # noqa: BLE001
         log.exception("首次评估失败")
     yield
     log.info("关闭中…")
+    await notifier.stop()
     await engine.stop()
     await market.stop()
     await client.close()
@@ -122,6 +130,11 @@ async def put_config(patch: dict[str, Any]) -> dict[str, Any]:
             value = live_patch.get(field)
             if value is None or str(value).strip() == "" or "••" in str(value):
                 live_patch.pop(field, None)
+    notify_patch = patch.get("notify")
+    if isinstance(notify_patch, dict):
+        value = notify_patch.get("sendkey")
+        if value is None or str(value).strip() == "" or "••" in str(value):
+            notify_patch.pop("sendkey", None)
     stop = patch.pop("stop_engine", False)
     cfg = config.update(patch)
     _apply_runtime(cfg)
@@ -355,6 +368,18 @@ async def api_alerts(limit: int = 30, since_id: int = 0) -> dict[str, Any]:
 async def api_alerts_ack() -> dict[str, Any]:
     paper.ack_alerts()
     return {"ok": True}
+
+
+@app.get("/api/notify/status")
+async def api_notify_status() -> dict[str, Any]:
+    return notifier.snapshot()
+
+
+@app.post("/api/notify/test")
+async def api_notify_test() -> dict[str, Any]:
+    if not config.data()["notify"]["enabled"]:
+        raise HTTPException(400, "请先启用 Server酱推送（并保存）")
+    return await notifier.send_test()
 
 
 @app.post("/api/live/preview")

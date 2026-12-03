@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,12 @@ DEFAULTS: dict[str, Any] = {
         "rsi_lower": 25.0,
         "signal_alert": True,
         "sound": True,
+    },
+    # Server酱：把 signal 及以上级别转发到微信
+    "notify": {
+        "enabled": False,
+        "min_level": "signal",
+        "sendkey": "",
     },
 }
 
@@ -175,6 +182,12 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     alerts["rsi_lower"] = _num(alerts.get("rsi_lower"), 1.0, 50.0, 25.0)
     alerts["signal_alert"] = bool(alerts.get("signal_alert", True))
     alerts["sound"] = bool(alerts.get("sound", True))
+
+    nt = cfg["notify"]
+    nt["enabled"] = bool(nt.get("enabled", False))
+    nt["min_level"] = nt.get("min_level") if nt.get("min_level") in ("info", "signal", "warn", "risk") else "signal"
+    key = str(nt.get("sendkey") or "").strip()
+    nt["sendkey"] = key if re.fullmatch(r"SCT[A-Za-z0-9]{8,64}", key) else ""
     return cfg
 
 
