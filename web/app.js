@@ -244,11 +244,23 @@ function chartOption(a) {
   }
 
   const s = [];
+  const lastC = candles.length ? candles[candles.length - 1] : null;
   s.push({
     id: "candle", name: "K线", type: "candlestick", data: ohlc,
     xAxisIndex: 0, yAxisIndex: 0,
     itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
-    emphasis: { itemStyle: { borderColor: "#cfe2ff" } },
+    emphasis: { itemStyle: { borderColor: "#e9eff9" } },
+    markLine: lastC ? {
+      silent: true, symbol: "none",
+      lineStyle: { color: "rgba(91,157,255,.5)", type: "dashed", width: 1 },
+      label: {
+        show: true, position: "insideEndTop", distance: 4,
+        formatter: fmt(lastC.c, 2), fontSize: 11,
+        color: "#e9eff9", backgroundColor: "rgba(13,21,34,.85)",
+        padding: [2, 6], borderRadius: 3,
+      },
+      data: [{ yAxis: lastC.c }],
+    } : undefined,
   });
   const line = (id, name, data, color, width = 1, dash = "solid", show = true) => ({
     id, name, type: "line", data, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, smooth: true,
@@ -283,7 +295,7 @@ function chartOption(a) {
       markLine: {
         silent: true, symbol: "none",
         lineStyle: { color: "rgba(240,185,11,.4)", type: "dashed", width: 1 },
-        label: { color: "#7b8ca6", fontSize: 9 },
+        label: { color: "#93a6bf", fontSize: 11 },
         data: [{ yAxis: 70 }, { yAxis: 30 }],
       },
     });
@@ -309,35 +321,35 @@ function chartOption(a) {
 
   const axisBase = {
     type: "category", data: cats, boundaryGap: true,
-    axisLine: { lineStyle: { color: "#1a273a" } },
+    axisLine: { lineStyle: { color: "#1c2a3f" } },
     axisTick: { show: false },
     splitLine: { show: false },
     axisPointer: { label: { show: false } },
   };
   const yBase = {
     scale: true, position: "left", axisLine: { show: false }, axisTick: { show: false },
-    splitLine: { lineStyle: { color: "rgba(26,39,58,.5)" } },
-    axisLabel: { color: "#57687f", fontSize: 9 },
+    splitLine: { lineStyle: { color: "rgba(28,42,63,.55)" } },
+    axisLabel: { color: "#93a6bf", fontSize: 11 },
   };
 
   return {
     animation: false,
     backgroundColor: "transparent",
-    textStyle: { color: "#a9b8cd", fontSize: 10 },
+    textStyle: { color: "#b9c7da", fontSize: 11.5 },
     grid: [
-      { left: 62, right: 16, top: 14, height: "56%" },
-      { left: 62, right: 16, top: "68%", height: "9%" },
-      { left: 62, right: 16, top: "80%", height: "13%" },
+      { left: 64, right: 18, top: 14, height: "56%" },
+      { left: 64, right: 18, top: "68%", height: "9%" },
+      { left: 64, right: 18, top: "80%", height: "13%" },
     ],
-    axisPointer: { link: [{ xAxisIndex: "all" }], label: { backgroundColor: "#243550" } },
+    axisPointer: { link: [{ xAxisIndex: "all" }], label: { backgroundColor: "#273a56" } },
     tooltip: {
       trigger: "axis",
-      axisPointer: { type: "cross", lineStyle: { color: "#33507a", type: "dashed" } },
-      backgroundColor: "rgba(12,20,32,.96)",
-      borderColor: "#243550",
+      axisPointer: { type: "cross", lineStyle: { color: "#3a5378", type: "dashed" } },
+      backgroundColor: "rgba(13,21,34,.97)",
+      borderColor: "#273a56",
       borderWidth: 1,
-      padding: [8, 11],
-      textStyle: { color: "#dce6f5", fontSize: 11 },
+      padding: [9, 12],
+      textStyle: { color: "#e9eff9", fontSize: 12 },
       extraCssText: "box-shadow:0 10px 30px rgba(0,0,0,.5);border-radius:8px;",
       formatter: tooltipFormatter,
     },
@@ -346,27 +358,27 @@ function chartOption(a) {
       { ...axisBase, gridIndex: 1, axisLabel: { show: false } },
       {
         ...axisBase, gridIndex: 2,
-        axisLabel: { color: "#57687f", fontSize: 9, hideOverlap: true },
+        axisLabel: { color: "#93a6bf", fontSize: 11, hideOverlap: true },
       },
     ],
     yAxis: [
-      { ...yBase, gridIndex: 0, axisLabel: { color: "#57687f", fontSize: 9, formatter: (v) => Number(v).toFixed(0) } },
+      { ...yBase, gridIndex: 0, axisLabel: { color: "#93a6bf", fontSize: 11, formatter: (v) => Number(v).toFixed(0) } },
       { ...yBase, gridIndex: 1, axisLabel: { show: false }, splitNumber: 2 },
       {
         ...yBase, gridIndex: 2, splitNumber: 3,
-        axisLabel: { color: "#57687f", fontSize: 9, formatter: (v) => Number(v).toFixed(1) },
+        axisLabel: { color: "#93a6bf", fontSize: 11, formatter: (v) => Number(v).toFixed(1) },
       },
     ],
     dataZoom: [
       { type: "inside", xAxisIndex: [0, 1, 2], start: 55, end: 100, zoomOnMouseWheel: true },
       {
         type: "slider", xAxisIndex: [0, 1, 2], bottom: 2, height: 14, start: 55, end: 100,
-        borderColor: "#1a273a", backgroundColor: "rgba(10,18,30,.6)",
+        borderColor: "#1c2a3f", backgroundColor: "rgba(10,18,30,.6)",
         fillerColor: "rgba(91,157,255,.12)",
-        handleStyle: { color: "#33507a", borderColor: "#33507a" },
-        moveHandleStyle: { color: "#33507a" },
-        textStyle: { color: "#57687f", fontSize: 9 },
-        dataBackground: { lineStyle: { color: "#243550" }, areaStyle: { color: "rgba(36,53,80,.4)" } },
+        handleStyle: { color: "#3a5378", borderColor: "#3a5378" },
+        moveHandleStyle: { color: "#3a5378" },
+        textStyle: { color: "#93a6bf", fontSize: 11 },
+        dataBackground: { lineStyle: { color: "#273a56" }, areaStyle: { color: "rgba(39,58,86,.4)" } },
       },
     ],
     series: s,
@@ -383,8 +395,8 @@ function tooltipFormatter(params) {
   const up = c.c >= c.o;
   const col = up ? UP : DOWN;
   const chg = ((c.c / c.o - 1) * 100).toFixed(2);
-  const row = (k, v, cls = "") => `<div style="display:flex;justify-content:space-between;gap:18px;line-height:1.6"><span style="color:#7b8ca6">${k}</span><b class="${cls}" style="font-variant-numeric:tabular-nums">${v}</b></div>`;
-  let html = `<div style="font-size:10px;color:#7b8ca6;margin-bottom:4px">${fmtFull(c.t)}</div>`;
+  const row = (k, v, cls = "") => `<div style="display:flex;justify-content:space-between;gap:18px;line-height:1.6"><span style="color:#93a6bf">${k}</span><b class="${cls}" style="font-variant-numeric:tabular-nums">${v}</b></div>`;
+  let html = `<div style="font-size:11px;color:#93a6bf;margin-bottom:4px">${fmtFull(c.t)}</div>`;
   html += row("开", fmt(c.o)) + row("高", fmt(c.h)) + row("低", fmt(c.l)) + row("收", fmt(c.c, 2), up ? "up" : "down");
   html += row("涨跌", (up ? "+" : "") + chg + "%", up ? "up" : "down");
   html += row("成交量", fmt(c.v, 0) + " ETH");
@@ -402,7 +414,7 @@ function tooltipFormatter(params) {
   if (hist !== null && hist !== undefined) html += row("MACD 柱", fmt(hist, 3), hist >= 0 ? "up" : "down");
   const adx = a.adx && a.adx[i];
   if (adx !== null && adx !== undefined) html += row("ADX", fmt(adx, 1));
-  return `<div style="min-width:172px">${html}</div>`;
+  return `<div style="min-width:188px">${html}</div>`;
 }
 
 function renderChart(a, preserveZoom = true) {
@@ -421,7 +433,22 @@ function renderChart(a, preserveZoom = true) {
   S.chart.setOption(opt, { notMerge: true });
   $("chartStamp").textContent = `更新 ${fmtHM(Date.now() / 1000)} · ${a.candles.length} 根`;
   $("legendMeta").textContent =
-    `${a.forming ? "含当前未收盘 K 线" : "最新 K 线已收盘"} · 数据源 Gate`;
+    `${a.forming ? "含当前未收盘 K 线" : "最新 K 线已收盘"} · ${a.interval.toUpperCase()} · Gate`;
+  const last = a.candles[a.candles.length - 1];
+  const sig = a.signal || {};
+  const sideText = sig.side === "LONG" ? "偏多" : sig.side === "SHORT" ? "偏空" : "观望";
+  if (last) {
+    $("mainChart").setAttribute(
+      "aria-label",
+      `ETH/USDT 永续 ${a.interval} K 线图，最新收盘 ${fmt(last.c)}，综合信号${sideText} ${sig.score ?? ""} 分`
+    );
+    const sum = $("chartSummary");
+    if (sum) {
+      sum.textContent =
+        `ETH 永续 ${a.interval} 周期，最新收盘 ${fmt(last.c)}，` +
+        `综合信号${sideText}，评分 ${sig.score ?? "--"}，行情 ${(sig.regime && sig.regime.trend) || "--"}。`;
+    }
+  }
 }
 
 async function loadAnalysis(quiet = false) {
@@ -683,6 +710,17 @@ function renderGuide(sig, engine) {
   $("guideThrL").style.left = (50 - thr / 2) + "%";
   $("guideThrR").style.left = (50 + thr / 2) + "%";
 
+  const votes = $("guideVotes");
+  if (votes) {
+    const list = ((sig && sig.strategies) || []).filter((x) => x.enabled);
+    votes.innerHTML = list.map((x) => {
+      const cls = x.score > 5 ? "long" : x.score < -5 ? "short" : "hold";
+      const s = `${x.score > 0 ? "+" : ""}${Number(x.score).toFixed(0)}`;
+      return `<i class="${cls}" title="${escapeHtml(x.label)} ${s}" aria-label="${escapeHtml(x.label)} ${s} 分"></i>`;
+    }).join("");
+    votes.hidden = !list.length;
+  }
+
   const items = [];
   if (sig && sig.strategies) {
     items.push(`综合评分 ${score > 0 ? "+" : ""}${score.toFixed(0)}，门槛 ±${thr.toFixed(0)}，${(sig.agreement && sig.agreement.total) || 5} 个策略参与打分`);
@@ -819,7 +857,7 @@ function renderAccount(acc, engine) {
   const box = $("posBox");
   const positions = acc.positions || [];
   if (!positions.length) {
-    box.innerHTML = `<div class="empty">空仓 · 等待信号</div>`;
+    box.innerHTML = `<div class="empty"><b>空仓</b><span>信号明确后，这里会显示持仓、止损和浮动盈亏</span></div>`;
     return;
   }
   box.innerHTML = positions.map((p) => {
@@ -853,7 +891,7 @@ function renderAlerts(alerts) {
   const box = $("alertList");
   const list = (alerts || []).slice().sort((a, b) => b.id - a.id);
   if (!list.length) {
-    box.innerHTML = `<div class="empty">暂无告警</div>`;
+    box.innerHTML = `<div class="empty"><b>暂无告警</b><span>价格触发、信号翻转和成交记录会出现在这里</span></div>`;
     return;
   }
   const html = list.slice(0, 12).map((a) => `
@@ -1146,14 +1184,14 @@ function renderBacktest(r) {
   S.eqChart.setOption({
     animation: false,
     backgroundColor: "transparent",
-    textStyle: { color: "#7b8ca6", fontSize: 10 },
-    grid: [{ left: 62, right: 52, top: 26, bottom: 44 }],
+    textStyle: { color: "#b9c7da", fontSize: 11.5 },
+    grid: [{ left: 64, right: 54, top: 26, bottom: 44 }],
     tooltip: {
-      trigger: "axis", backgroundColor: "rgba(12,20,32,.96)", borderColor: "#243550",
-      textStyle: { color: "#dce6f5", fontSize: 11 },
+      trigger: "axis", backgroundColor: "rgba(13,21,34,.97)", borderColor: "#273a56",
+      textStyle: { color: "#e9eff9", fontSize: 12 },
       formatter: (ps) => {
         const i = ps[0].dataIndex;
-        return `<div style="font-size:10px;color:#7b8ca6">${times[i]}</div>
+        return `<div style="font-size:11px;color:#93a6bf">${times[i]}</div>
           <div>权益 <b>${fmt(eq[i])}</b></div>
           <div>回撤 <b style="color:#f6465d">${fmt(dd[i], 2)}%</b></div>`;
       },
@@ -1162,10 +1200,10 @@ function renderBacktest(r) {
     xAxis: {
       type: "category", data: times, boundaryGap: false,
       axisLine: { lineStyle: { color: "#1a273a" } }, axisTick: { show: false },
-      axisLabel: { color: "#57687f", fontSize: 9, hideOverlap: true },
+      axisLabel: { color: "#93a6bf", fontSize: 11, hideOverlap: true },
     },
     yAxis: [
-      { type: "value", scale: true, axisLabel: { color: "#57687f", fontSize: 9 }, splitLine: { lineStyle: { color: "rgba(26,39,58,.5)" } } },
+      { type: "value", scale: true, axisLabel: { color: "#93a6bf", fontSize: 11 }, splitLine: { lineStyle: { color: "rgba(26,39,58,.5)" } } },
       { type: "value", scale: true, max: 0, axisLabel: { show: false }, splitLine: { show: false } },
     ],
     dataZoom: [{ type: "inside", start: 0, end: 100 }],
@@ -1181,8 +1219,8 @@ function renderBacktest(r) {
         },
         markLine: {
           silent: true, symbol: "none",
-          lineStyle: { color: "rgba(123,140,166,.35)", type: "dashed" },
-          label: { color: "#57687f", fontSize: 9, formatter: "初始资金" },
+          lineStyle: { color: "rgba(147,166,191,.35)", type: "dashed" },
+          label: { color: "#93a6bf", fontSize: 11, formatter: "初始资金" },
           data: [{ yAxis: r.metrics.initial_equity }],
         },
       },

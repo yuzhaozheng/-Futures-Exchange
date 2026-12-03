@@ -44,7 +44,7 @@
       <button data-mode="pro">专业模式</button>
     </div>
     <div class="clock" id="clock">--:--:--</div>
-    <button class="btn ghost small" id="btnHelp" title="名词解释 / 新手引导">?</button>
+    <button class="btn ghost small" id="btnHelp" title="名词解释 / 新手引导" aria-label="名词解释与新手引导">?</button>
     <button class="btn ghost small" id="btnSettings">设置</button>
   </div>
 </header>
@@ -67,7 +67,8 @@
         <button class="btn ghost small" id="btnRefresh">刷新</button>
       </div>
     </div>
-    <div id="mainChart" class="chart"></div>
+    <div id="mainChart" class="chart" role="img" aria-label="ETH 永续 K 线图，含均线、成交量与 MACD 副图"></div>
+      <p class="sr-only" id="chartSummary" aria-live="polite"></p>
     <div class="chart-legend" id="chartLegend">
       <span class="lg"><i style="background:#f0b90b"></i>EMA 快线</span>
       <span class="lg"><i style="background:#5b9dff"></i>EMA 慢线</span>
@@ -88,6 +89,7 @@
       <div class="guide-body">
         <div class="guide-action" id="guideAction">正在读取行情…</div>
         <div class="guide-sub" id="guideSub">系统每根 K 线收盘后更新一次建议</div>
+        <div class="guide-votes" id="guideVotes" aria-label="五个策略的投票方向"></div>
         <div class="guide-meter">
           <div class="guide-meter-track">
             <i id="guideFill"></i>
@@ -278,7 +280,7 @@
   </div>
   <div class="bt-metrics" id="btMetrics"></div>
   <div class="bt-body">
-    <div id="equityChart" class="eq-chart"></div>
+    <div id="equityChart" class="eq-chart" role="img" aria-label="回测权益曲线与回撤"></div>
     <div class="bt-table-wrap" id="btTable"></div>
   </div>
   <div class="hint" id="btNote">先选好周期与策略，点击「运行回测」。寻优为小网格搜索，结果需用不同时间段复核。</div>
@@ -377,7 +379,7 @@
   </div>
 </div>
 
-<div class="toasts" id="toasts"></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
 <script src="/static/vendor/echarts.min.js"></script>
 <script src="/static/app.js"></script>
