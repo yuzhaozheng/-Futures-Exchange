@@ -294,7 +294,7 @@ function chartOption(a) {
       lineStyle: { color: "#d9a0c0", width: 1.3 }, itemStyle: { color: "#d9a0c0" },
       markLine: {
         silent: true, symbol: "none",
-        lineStyle: { color: "rgba(243,201,105,.4)", type: "dashed", width: 1 },
+        lineStyle: { color: "rgba(247,237,222,.35)", type: "dashed", width: 1 },
         label: { color: "#b5a08a", fontSize: 11 },
         data: [{ yAxis: 70 }, { yAxis: 30 }],
       },
@@ -1613,6 +1613,7 @@ function bindEvents() {
 }
 
 init();
+
 
 
 

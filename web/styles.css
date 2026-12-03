@@ -1,4 +1,4 @@
-/* ============================== 基础 ============================== */
+﻿/* ============================== 基础 ============================== */
 :root {
   /* 暖色交易台：深褐底、奶油字、黄铜强调 */
   --bg: #141008;
@@ -339,7 +339,7 @@ button { font-family: inherit; }
   border-radius: 6px; transition: all .35s cubic-bezier(.2,.7,.3,1);
 }
 .gauge-fill.short { background: linear-gradient(90deg, var(--down), rgba(224,97,79,.35)); }
-.gauge-thr { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--gold); opacity: .75; border-radius: 2px; }
+.gauge-thr { position: absolute; top: -4px; bottom: -4px; width: 2px; background: rgba(247,237,222,.55); border-radius: 2px; }
 .gauge-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; }
 
 .sig-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
@@ -640,7 +640,7 @@ body.mode-beginner .strategy-list .strat-head { padding-right: 4px; }
   transition: all .35s cubic-bezier(.2,.7,.3,1);
   box-shadow: 0 0 8px rgba(221,162,78,.5);
 }
-.guide-thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: rgba(243,201,105,.65); }
+.guide-thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: rgba(247,237,222,.55); }
 .guide-meter-labels {
   display: flex; justify-content: space-between; align-items: center;
   font-size: 11px; color: var(--muted); margin-top: 5px;
@@ -826,5 +826,6 @@ body.mode-beginner .strategy-list .strat-head { padding-right: 4px; }
   .switch input::after { width: 16px; height: 16px; }
   .switch input:checked::after { left: 24px; }
 }
+
 
 
