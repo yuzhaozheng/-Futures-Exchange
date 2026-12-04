@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const SEC = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "8h": 28800, "1d": 86400 };
 const UP = "#4cbf8b", DOWN = "#e0614f", UP_A = "rgba(76,191,139,.45)", DOWN_A = "rgba(224,97,79,.45)";
 const STRAT_LABELS = {
-  composite: "综合策略", trend: "EMA 趋势跟随", macd: "MACD 动能",
+  composite: "综合策略", gated: "门控策略（实验）", trend: "EMA 趋势跟随", macd: "MACD 动能",
   rsi: "RSI 均值回归", breakout: "区间突破", momentum: "量价动能",
 };
 

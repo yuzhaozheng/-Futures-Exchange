@@ -311,6 +311,10 @@
   <div class="val-block">
     <div class="val-title"><b>2. 滚动样本外</b><span class="muted small">每段只在训练窗口寻优，冻结参数到未见过的测试段</span></div>
     <div class="val-controls">
+      <label>策略<select id="valStrategy" class="select">
+        <option value="composite">综合策略（五票加权）</option>
+        <option value="gated">门控策略（4x 高周期 + 状态机）</option>
+      </select></label>
       <label>训练根数<input id="valTrain" type="number" min="600" value="4000" /></label>
       <label>测试根数<input id="valTest" type="number" min="200" value="800" /></label>
       <label>步进根数<input id="valStep" type="number" min="100" value="800" /></label>

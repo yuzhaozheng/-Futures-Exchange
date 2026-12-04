@@ -380,7 +380,7 @@ async def api_backtest(payload: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(400, "周期无效")
         limit = max(120, min(1500, int(payload.get("limit") or 800)))
         strategy = payload.get("strategy") or "composite"
-        if strategy not in st.REGISTRY_ORDER and strategy != "composite":
+        if strategy not in st.REGISTRY_ORDER and strategy not in ("composite", "gated"):
             raise HTTPException(400, "策略无效")
         equity = float(payload.get("initial_equity") or config.data()["paper"]["initial_balance"])
         cfg = _backtest_cfg(config.data(), payload.get("overrides") or {})

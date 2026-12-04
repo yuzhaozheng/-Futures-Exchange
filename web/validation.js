@@ -85,6 +85,7 @@ async function runWalkForward() {
       method: "POST",
       body: {
         symbol: S.symbol, interval: $("valInterval").value,
+        strategy: $("valStrategy").value,
         train_bars: Number($("valTrain").value) || 4000,
         test_bars: Number($("valTest").value) || 800,
         step_bars: Number($("valStep").value) || 800,
@@ -122,6 +123,7 @@ async function runMonteCarlo() {
       method: "POST",
       body: {
         symbol: S.symbol, interval: $("valInterval").value,
+        strategy: $("valStrategy").value,
         runs: Number($("mcRuns").value) || 200, limit: 800, mode: $("mcMode").value,
       },
     });
@@ -151,7 +153,7 @@ async function runSensitivity() {
   try {
     const r = await api("/api/sensitivity", {
       method: "POST",
-      body: { symbol: S.symbol, interval: $("valInterval").value, param: $("sensParam").value, limit: 800 },
+      body: { symbol: S.symbol, interval: $("valInterval").value, strategy: $("valStrategy").value, param: $("sensParam").value, limit: 800 },
     });
     renderSensitivity(r);
     $("sensStatus").textContent = "完成";

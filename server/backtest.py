@@ -15,6 +15,7 @@ from dataclasses import dataclass, asdict
 from typing import Any, Optional, Sequence
 
 from . import rules as R
+from . import signals as sg
 from . import strategies as st
 
 INTERVAL_SECONDS = {
@@ -24,6 +25,7 @@ INTERVAL_SECONDS = {
 
 STRATEGY_LABELS = {
     "composite": "综合策略",
+    "gated": "门控策略（4x 高周期 + 状态机）",
     "trend": "EMA 趋势跟随",
     "macd": "MACD 动能",
     "rsi": "RSI 均值回归",
@@ -102,8 +104,15 @@ def run_backtest(
     risk_pct = float(risk["risk_per_trade_pct"]) / 100.0
     max_lev = float(risk["max_leverage"])
 
-    scores = st.series_for(ctx, cfg, strategy)
-    sides = _direction_sides(scores, thr, allow_short)
+    gate_stats: dict[str, Any] = {}
+    if strategy == "gated":
+        gate = sg.gate_series(candles, ctx, interval)
+        sides = gate["sides"]
+        scores = gate["scores"]
+        gate_stats = gate["stats"]
+    else:
+        scores = st.series_for(ctx, cfg, strategy)
+        sides = _direction_sides(scores, thr, allow_short)
 
     closes, highs, lows, times = ctx["closes"], ctx["highs"], ctx["lows"], ctx["times"]
     atr = ctx["atr"]
@@ -351,6 +360,7 @@ def run_backtest(
         "ok": True,
         "strategy": strategy,
         "strategy_label": STRATEGY_LABELS.get(strategy, strategy),
+        "gate": gate_stats,
         "metrics": metrics,
         "trades": [asdict(t) for t in trades][-200:],
         "equity_curve": equity_curve,
@@ -382,6 +392,9 @@ def optimize(
         return {"ok": False, "error": "K 线数量不足（至少 80 根）"}
     ctx = st.build_context(candles, cfg)
     thresholds = [25.0, 30.0, 35.0, 40.0, 45.0, 50.0]
+    if strategy == "gated":
+        # 门控策略由条件决定方向，阈值不参与判断，只扫止损/盈亏比/移动止损
+        thresholds = [float(cfg["engine"]["threshold"])]
     stop_mults = [1.5, 2.0, 2.5, 3.0]
     tp_rrs = [1.5, 2.0, 2.5, 3.0]
     trails = [0.0, 2.0, 3.0]
