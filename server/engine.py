@@ -12,6 +12,7 @@ import logging
 import time
 from typing import Any, Optional
 
+from . import rules as R
 from . import strategies as st
 from .config import Config
 from .live import LiveBroker
@@ -31,6 +32,7 @@ class Engine:
         self.last_signal: Optional[dict[str, Any]] = None
         self.last_eval_ts = 0.0
         self.last_entry_ts = 0.0
+        self.last_entry_bar_ts = 0
         self.auto_paused_reason = ""
         self.auto_note = "自动交易关闭"
         self._task: Optional[asyncio.Task] = None
@@ -44,6 +46,7 @@ class Engine:
         self.last_signal = None
         self.last_eval_ts = 0.0
         self.last_entry_ts = 0.0
+        self.last_entry_bar_ts = 0
         self.auto_paused_reason = ""
         self.auto_note = "自动交易关闭" if not self.config.data()["engine"]["auto_trade"] else "等待新币种信号"
         self._armed = {"price_hi": True, "price_lo": True, "rsi_hi": True, "rsi_lo": True}
@@ -150,80 +153,90 @@ class Engine:
 
     # ---------------- 自动交易（仅模拟盘） ----------------
     async def _auto_trade(self, sig: dict[str, Any], cfg: dict[str, Any]) -> None:
-        price = self.market.last_price or sig["price"]
+        """执行共享交易规则；决策逻辑在 rules.decide，与回测完全一致。"""
+        price = self.market.last_price or float(sig.get("price") or 0)
+        if price <= 0:
+            self.auto_note = "暂无有效价格，跳过"
+            return
         acct = self.paper.snapshot(price)
-        if acct["equity"] <= 0:
-            self.auto_note = "权益耗尽，自动交易停止"
-            return
-        if self.paper.daily_loss_breached(acct["equity"]):
-            if self.auto_paused_reason != "daily_loss":
-                self.auto_paused_reason = "daily_loss"
-                self.paper.add_alert(
-                    "risk", "risk",
-                    f"当日亏损达到 {cfg['risk']['max_daily_loss_pct']:.1f}% 上限，自动交易已暂停"
-                    f"（权益 {acct['equity']:,.2f}）",
-                )
-            self.auto_note = "触发当日亏损上限，暂停"
-            return
-        if self.auto_paused_reason == "daily_loss":
+        positions = self.paper.positions(True)
+        pos_side = positions[0]["side"] if positions else None
+
+        # 冷却统一按 K 线根数计算（与回测同单位）
+        interval_sec = INTERVAL_SEC.get(sig.get("interval") or cfg["engine"]["interval"], 300)
+        cur_bar_ts = int(sig.get("bar_time") or time.time())
+        bars_since = 999999
+        if self.last_entry_bar_ts:
+            bars_since = max(0, int((cur_bar_ts - self.last_entry_bar_ts) / interval_sec))
+
+        paused = bool(self.paper.daily_loss_breached(acct["equity"]))
+        if paused and self.auto_paused_reason != "daily_loss":
+            self.auto_paused_reason = "daily_loss"
+            self.paper.add_alert(
+                "risk", "risk",
+                f"当日亏损达到 {cfg['risk']['max_daily_loss_pct']:.1f}% 上限，自动交易已暂停"
+                f"（权益 {acct['equity']:,.2f}）",
+            )
+        elif not paused and self.auto_paused_reason == "daily_loss":
             self.auto_paused_reason = ""
             self.paper.add_alert("info", "risk", "当日风险恢复，自动交易重新启用")
 
-        pos = self.paper.positions(True)
-        want = sig["side"]
-        if want == "FLAT":
-            if pos and cfg["engine"].get("close_on_flat", True):
-                closed = self.paper.close_position(price=price, reason="信号转中性")
-                self.paper.add_alert("info", "trade", f"信号转中性，平仓 #{closed[0]['id']} @ {price:,.2f}")
-                self.auto_note = "信号中性 → 已平仓"
-            else:
-                self.auto_note = "信号中性，空仓等待"
-            return
+        decision = R.decide(R.DecisionCtx(
+            side=str(sig.get("side") or "FLAT"),
+            score=float(sig.get("score") or 0),
+            pos_side=pos_side,
+            threshold=float(cfg["engine"]["threshold"]),
+            min_score_flip=float(cfg["engine"].get("min_score_flip", 0)),
+            close_on_flat=bool(cfg["engine"].get("close_on_flat", True)),
+            cooldown_bars=int(cfg["engine"].get("cooldown_bars", 0)),
+            bars_since_entry=bars_since,
+            daily_paused=paused,
+            equity_ok=float(acct["equity"]) > 0,
+            has_stop=bool(sig.get("stop_loss")),
+        ))
+        self.auto_note = decision.note
+        base = self.market.symbol.split("_")[0]
+        slip = float(cfg["risk"].get("slippage_bps", 0))
 
-        if pos and pos[0]["side"] != want:
-            closed = self.paper.close_position(price=price, reason="反向信号")
-            self.paper.add_alert(
-                "warn", "trade",
-                f"反向信号，平仓 #{closed[0]['id']} 盈亏 {sum(c['pnl'] for c in closed):+,.2f}",
-            )
-            pos = []
-            need = float(cfg["engine"]["threshold"]) + float(cfg["engine"].get("min_score_flip", 0))
-            if abs(float(sig["score"])) < need:
-                self.auto_note = "反向信号强度不足，已平仓不反手"
+        if decision.action in ("CLOSE", "FLIP"):
+            try:
+                closed = self.paper.close_position(
+                    price=R.apply_slip(price, -1 if pos_side == "LONG" else 1, slip),
+                    reason="反向信号" if decision.action == "FLIP" else decision.note,
+                )
+                self.paper.add_alert(
+                    "warn" if decision.action == "FLIP" else "info", "trade",
+                    f"{decision.note} · 平仓 #{closed[0]['id']} 盈亏 {sum(c['pnl'] for c in closed):+,.2f}",
+                )
+            except PaperError as exc:
+                self.auto_note = f"平仓失败：{exc}"
                 return
 
-        if not pos:
-            cd = int(cfg["engine"]["cooldown_bars"]) * INTERVAL_SEC.get(sig["interval"], 300)
-            if self.last_entry_ts and time.time() - self.last_entry_ts < cd:
-                self.auto_note = "冷却中，等待下一根 K 线"
-                return
-            stop = sig.get("stop_loss")
-            if not stop:
-                self.auto_note = "缺少止损价，跳过"
-                return
+        if decision.action in ("OPEN", "FLIP"):
+            want = str(sig["side"])
+            stop = float(sig["stop_loss"])
             try:
                 p = self.paper.open_position(
                     side=want,
-                    price=price,
+                    price=R.apply_slip(price, 1 if want == "LONG" else -1, slip),
                     stop=stop,
                     take_profit=sig.get("take_profit"),
                     risk_pct=float(cfg["risk"]["risk_per_trade_pct"]),
                     leverage=float(cfg["paper"]["leverage"]),
                     strategy="composite",
                     symbol=self.market.symbol,
-                    note=f"信号 {sig['score']:+.1f}",
+                    note=f"信号 {float(sig['score']):+.1f}",
                 )
+                self.last_entry_bar_ts = cur_bar_ts
                 self.last_entry_ts = time.time()
                 self.paper.add_alert(
                     "signal", "trade",
-                    f"模拟盘开{('多' if want == 'LONG' else '空')} {p['qty']:.4f} ETH @ {price:,.2f}"
-                    f" · 止损 {stop:,.2f} · 评分 {sig['score']:+.1f}",
+                    f"模拟盘开{('多' if want == 'LONG' else '空')} {p['qty']:.4f} {base} @ {price:,.2f}"
+                    f" · 止损 {stop:,.2f} · 评分 {float(sig['score']):+.1f}",
                 )
                 self.auto_note = f"已自动开仓 {want}"
             except PaperError as exc:
                 self.auto_note = f"开仓失败：{exc}"
-        else:
-            self.auto_note = f"持仓中 {want}，等待离场信号"
 
     # ---------------- 告警 ----------------
     def _check_price_alerts(self, price: float, cfg: dict[str, Any]) -> None:

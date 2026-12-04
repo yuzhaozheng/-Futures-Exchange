@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, asdict
 from typing import Any, Optional, Sequence
 
+from . import rules as R
 from . import strategies as st
 
 INTERVAL_SECONDS = {
@@ -82,6 +83,7 @@ def run_backtest(
     interval: str = "5m",
     ctx: Optional[dict[str, Any]] = None,
     allow_short: bool = True,
+    warmup_bars: int = 250,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     n = len(candles)
@@ -117,10 +119,27 @@ def run_backtest(
     exposure = 0
     fee_total = 0.0
 
-    start = next((i for i in range(n) if atr[i] is not None), n)
+    # 预热：ATR 可用 + EMA200 等长周期指标稳定后才允许产生信号。
+    # 与实时引擎的「只交易已收盘 K 线」一致，但额外要求指标充分预热。
+    atr_start = next((i for i in range(n) if atr[i] is not None), n)
+    warm = max(0, int(warmup_bars))
+    start = max(atr_start, warm)
     if start >= n - 2:
-        return {"ok": False, "error": "有效数据不足（无法计算 ATR）", "trades": [],
-                "metrics": {}, "equity_curve": [], "markers": []}
+        return {"ok": False,
+                "error": f"有效数据不足：需要至少 {warm} 根预热 + 2 根交易 K 线（当前 {n} 根）",
+                "trades": [], "metrics": {}, "equity_curve": [], "markers": []}
+
+    # 与实时引擎一致的风控状态
+    cooldown_bars = int(cfg["engine"].get("cooldown_bars", 0))
+    min_score_flip = float(cfg["engine"].get("min_score_flip", 0))
+    close_on_flat = bool(cfg["engine"].get("close_on_flat", True))
+    max_daily_loss_pct = float(risk.get("max_daily_loss_pct", 6.0))
+    last_entry_idx: Optional[int] = None
+    cur_day_key = ""
+    day_start_equity: Optional[float] = None
+    daily_paused = False
+    rules_applied = ["warmup", "cooldown", "min_score_flip", "daily_loss",
+                     "trailing_stop", "slippage", "stop_priority"]
 
     def _enter(i: int, direction: int, score: float) -> None:
         nonlocal balance, pos
@@ -193,62 +212,87 @@ def run_backtest(
         bar = candles[i]
         o, h, l, c = float(bar["o"]), float(bar["h"]), float(bar["l"]), float(bar["c"])
 
-        # 1) 上一根收盘信号在开盘执行
+        # 1) 上一根收盘信号在开盘执行（含止损优先与滑点，复用共享函数）
         if pos is not None and pending_exit:
-            px = o * (1 - slip) if pos["dir"] > 0 else o * (1 + slip)
+            px = R.close_slip(o, pos["dir"], float(risk["slippage_bps"]))
             _exit(i, px, pending_exit)
             pending_exit = None
+        # FLIP：pending_exit 在同根先平仓，随后 pending_entry 同根反手开仓
         if pos is None and pending_entry != 0:
             _enter(i, pending_entry, scores[i - 1])
+            if pos is not None:
+                last_entry_idx = i
             pending_entry = 0
 
-        # 2) 盘中止损/止盈
+        # 2) 盘中止损/止盈（共享判定，止损优先）
         if pos is not None:
-            d = pos["dir"]
-            if d > 0:
-                if l <= pos["sl"]:
-                    _exit(i, min(o, pos["sl"]) * (1 - slip),
-                          "移动止损" if pos["stop_is_trail"] else "止损")
-                elif h >= pos["tp"]:
-                    _exit(i, max(o, pos["tp"]), "止盈")
-            else:
-                if h >= pos["sl"]:
-                    _exit(i, max(o, pos["sl"]) * (1 + slip),
-                          "移动止损" if pos["stop_is_trail"] else "止损")
-                elif l <= pos["tp"]:
-                    _exit(i, min(o, pos["tp"]), "止盈")
+            hit = R.check_stop_tp(
+                "LONG" if pos["dir"] > 0 else "SHORT",
+                c, h, l, pos["sl"], pos["tp"], float(risk["slippage_bps"]),
+            )
+            if hit:
+                reason, px = hit
+                if reason == "止损" and pos["stop_is_trail"]:
+                    reason = "移动止损"
+                _exit(i, px, reason)
+                last_entry_idx = None
 
-        # 3) 收盘结算权益
+        # 3) 收盘结算权益 + 日亏守卫（与实时引擎同规则）
         unreal = (c - pos["entry"]) * pos["qty"] * pos["dir"] if pos else 0.0
         equity = balance + unreal
         equity_curve.append([int(times[i]), round(equity, 2)])
         peak_equity = max(peak_equity, equity)
         if peak_equity > 0:
             max_dd = max(max_dd, (peak_equity - equity) / peak_equity * 100.0)
+        dk = R.day_key(times[i])
+        if dk != cur_day_key:
+            cur_day_key = dk
+            day_start_equity = equity
+            daily_paused = False
+        if day_start_equity and day_start_equity > 0:
+            dd_pct = (1.0 - equity / day_start_equity) * 100.0
+            if dd_pct >= max_daily_loss_pct:
+                daily_paused = True
+
         if pos is not None:
             exposure += 1
-            # 4) 移动止损（下一根生效）
+            # 4) 移动止损（共享函数，下一根生效）
             if trail_mult > 0 and atr[i] is not None:
-                if pos["dir"] > 0:
-                    pos["extreme"] = max(pos["extreme"], h)
-                    cand = pos["extreme"] - atr[i] * trail_mult
-                    if cand > pos["sl"]:
-                        pos["sl"] = cand
-                        pos["stop_is_trail"] = True
-                else:
-                    pos["extreme"] = min(pos["extreme"], l)
-                    cand = pos["extreme"] + atr[i] * trail_mult
-                    if cand < pos["sl"]:
-                        pos["sl"] = cand
-                        pos["stop_is_trail"] = True
-            # 5) 反向/中性信号 → 下一根开盘平仓
-            direction = sides[i]
-            if direction == -pos["dir"]:
-                pending_exit = "反向信号"
-            elif direction == 0 and cfg["engine"].get("close_on_flat", True):
-                pending_exit = "信号中性"
-        elif sides[i] != 0 and i + 1 < n:
-            pending_entry = sides[i]
+                new_stop, moved = R.update_trailing(
+                    "LONG" if pos["dir"] > 0 else "SHORT",
+                    pos["extreme"], h, l, atr[i], trail_mult, pos["sl"],
+                )
+                if moved:
+                    pos["extreme"] = max(pos["extreme"], h) if pos["dir"] > 0 else min(pos["extreme"], l)
+                    pos["sl"] = new_stop
+                    pos["stop_is_trail"] = True
+
+        # 5) 收盘信号 → 共享决策（含冷却/反向门槛/日亏暂停）→ 下一根开盘执行
+        # 有仓位时也调用 decide()，与实时引擎完全一致：
+        # HOLD 持有；CLOSE 下一根平仓；FLIP 下一根先平后开（与实时同根反手等价）。
+        direction = sides[i]
+        want = "LONG" if direction > 0 else ("SHORT" if direction < 0 else "FLAT")
+        pos_side = ("LONG" if pos["dir"] > 0 else "SHORT") if pos else None
+        bars_since = (i - last_entry_idx) if last_entry_idx is not None else 999999
+        if pending_exit or pending_entry:
+            continue  # 已有待执行动作，本根不再重复决策
+        decision = R.decide(R.DecisionCtx(
+            side=want,
+            score=float(scores[i]),
+            pos_side=pos_side,
+            threshold=thr,
+            min_score_flip=min_score_flip,
+            close_on_flat=close_on_flat,
+            cooldown_bars=cooldown_bars,
+            bars_since_entry=bars_since,
+            daily_paused=daily_paused,
+            equity_ok=equity > 0,
+            has_stop=bool(atr[i] is not None and atr[i] > 0),
+        ))
+        if decision.action in ("CLOSE", "FLIP"):
+            pending_exit = "反向信号" if direction else "信号中性"
+        if decision.action in ("OPEN", "FLIP"):
+            pending_entry = direction
 
     if pos is not None:
         _exit(n - 1, float(closes[n - 1]), "回测结束")
@@ -311,6 +355,9 @@ def run_backtest(
         "trades": [asdict(t) for t in trades][-200:],
         "equity_curve": equity_curve,
         "markers": markers,
+        "warmup_bars": warm,
+        "start_bar": start,
+        "rules_applied": rules_applied,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
     }
 

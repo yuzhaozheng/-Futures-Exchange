@@ -359,7 +359,9 @@ async def api_backtest(payload: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(502, f"行情获取失败：{exc}") from exc
         if len(rows) < 60:
             raise HTTPException(400, "K 线数量不足")
-        result = await asyncio.to_thread(run_backtest, rows, cfg, strategy, equity, interval)
+        warm = int(payload.get("warmup_bars") or 250)
+        warm = max(0, min(500, warm))
+        result = await asyncio.to_thread(run_backtest, rows, cfg, strategy, equity, interval, None, True, warm)
         result["interval"] = interval
         result["limit"] = len(rows)
         result["from_ts"] = rows[0]["t"]

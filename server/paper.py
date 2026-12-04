@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from . import rules as R
+
 log = logging.getLogger("paper")
 
 SCHEMA = """
@@ -261,29 +263,26 @@ class PaperBroker:
                 self.conn.execute("UPDATE positions SET take_profit=? WHERE id=?", (take_profit, pos[0]["id"]))
 
     def check_protection(self, price: float, high: Optional[float] = None, low: Optional[float] = None) -> list[dict[str, Any]]:
-        """按最新价（或用 K 线高低点）检查止损/止盈并自动平仓。"""
-        out = []
+        """按最新价（或 K 线高低点）检查止损/止盈并自动平仓。
+
+        成交价与止损判定复用 rules.check_stop_tp，与回测口径一致；
+        滑点从配置读取（自动巡检路径），默认与回测相同。
+        """
+        out: list[dict[str, Any]] = []
         if price <= 0:
             return out
+        try:
+            slip = float(self.cfg["risk"].get("slippage_bps", 0))
+        except (KeyError, TypeError, ValueError):
+            slip = 0.0
         for p in self.positions(True):
             side = p["side"]
-            stop, tp = p["stop"], p["take_profit"]
             hi = high if high is not None else price
             lo = low if low is not None else price
-            hit = None
-            px = price
-            if side == "LONG":
-                if stop and lo <= float(stop):
-                    hit, px = "止损", min(price, float(stop))
-                elif tp and hi >= float(tp):
-                    hit, px = "止盈", float(tp)
-            else:
-                if stop and hi >= float(stop):
-                    hit, px = "止损", max(price, float(stop))
-                elif tp and lo <= float(tp):
-                    hit, px = "止盈", float(tp)
+            hit = R.check_stop_tp(side, price, hi, lo, p.get("stop"), p.get("take_profit"), slip)
             if hit:
-                out.extend(self.close_position(p["id"], px, hit))
+                reason, px = hit
+                out.extend(self.close_position(p["id"], px, reason))
         return out
 
     # ---------------- 快照与统计 ----------------
