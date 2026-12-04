@@ -139,7 +139,7 @@ function restorePrefs() {
   S.overlay.boll = localStorage.getItem("eth.boll") === "1";
   S.overlay.ema200 = localStorage.getItem("eth.ema200") !== "0";
   S.osc = localStorage.getItem("eth.osc") || "macd";
-  S.interval = localStorage.getItem("eth.interval") || "5m";
+  S.interval = localStorage.getItem("eth.interval") || "";
   S.mode = localStorage.getItem("eth.mode") === "pro" ? "pro" : "beginner";
   $("cbEma").checked = S.overlay.ema;
   $("cbBoll").checked = S.overlay.boll;
@@ -281,6 +281,8 @@ async function loadConfig() {
   const { config, intervals } = await api("/api/config");
   S.cfg = config;
   if (config.symbol) setSymbolUI(config.symbol);
+  // 首次访问没有保存过周期时，跟随引擎信号周期（默认 4h）
+  if (!S.interval) S.interval = config.engine.interval;
   renderIntervalSeg(intervals || Object.keys(SEC));
   renderBacktestOptions();
   $("ordRisk").value = config.risk.risk_per_trade_pct;

@@ -24,7 +24,7 @@ from .live import LiveBroker, LiveError
 from .market import INTERVAL_SEC, INTERVALS, MarketFeed
 from .notify import Notifier
 from .paper import PaperBroker, PaperError
-from .validation import monte_carlo, sensitivity, walk_forward
+from .validation import monte_carlo, sensitivity, walk_forward, walk_forward_fixed, walk_forward_multi
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
@@ -565,30 +565,54 @@ async def api_walkforward(payload: dict[str, Any]) -> dict[str, Any]:
     if _validation_lock.locked():
         raise HTTPException(429, "已有验证任务在运行，请稍候")
     sym = str(payload.get("symbol") or config.data()["symbol"]).upper()
-    interval = str(payload.get("interval") or "1h")
+    interval = str(payload.get("interval") or "4h")
     if interval not in INTERVALS:
         raise HTTPException(400, "周期无效")
+    multi = bool(payload.get("multi", True))
+    mode = str(payload.get("mode") or "fixed")
+    if mode not in ("fixed", "optimize"):
+        raise HTTPException(400, "mode 只能是 fixed 或 optimize")
     need = int(payload.get("train_bars") or 4000) + int(payload.get("test_bars") or 800)
     # 尽量用满本地缓存（最多 10000 根），滚动段数才足够
     rows, source = _load_for_validation(sym, interval, 10000)
     if len(rows) < 1200:
-        raise HTTPException(400, "历史数据不足，请先同步更长历史（建议 1h ≥ 6000 根）")
+        raise HTTPException(400, f"历史数据不足：{len(rows)} 根，请先同步更长历史（建议 {interval} ≥ 6000 根）")
     job_id = _new_job("walkforward")
     _jobs[job_id]["source"] = source
+    _jobs[job_id]["multi"] = multi
 
     async def _work():
         cfg = _backtest_cfg(config.data(), payload.get("overrides") or {})
-        result = await asyncio.to_thread(
-            walk_forward, rows, cfg,
-            str(payload.get("strategy") or "composite"),
-            int(payload.get("train_bars") or 4000),
-            int(payload.get("test_bars") or 800),
-            int(payload.get("step_bars") or 800),
-            int(payload.get("warmup_bars") or 250),
-            float(payload.get("initial_equity") or 10000),
-            interval, int(payload.get("max_combos") or 200),
-            _job_progress(job_id),
-        )
+        strategy = str(payload.get("strategy") or "composite")
+        if mode == "fixed":
+            result = await asyncio.to_thread(
+                walk_forward_fixed, rows, cfg, strategy,
+                None,
+                int(payload.get("warmup_bars") or 250),
+                float(payload.get("initial_equity") or 10000),
+                interval,
+                _job_progress(job_id),
+            )
+        elif multi:
+            result = await asyncio.to_thread(
+                walk_forward_multi, rows, cfg, strategy,
+                None,
+                int(payload.get("warmup_bars") or 250),
+                float(payload.get("initial_equity") or 10000),
+                interval, int(payload.get("max_combos") or 96),
+                _job_progress(job_id),
+            )
+        else:
+            result = await asyncio.to_thread(
+                walk_forward, rows, cfg, strategy,
+                int(payload.get("train_bars") or 4000),
+                int(payload.get("test_bars") or 800),
+                int(payload.get("step_bars") or 800),
+                int(payload.get("warmup_bars") or 250),
+                float(payload.get("initial_equity") or 10000),
+                interval, int(payload.get("max_combos") or 200),
+                _job_progress(job_id),
+            )
         result["source"] = source
         result["symbol"] = sym
         result["interval"] = interval

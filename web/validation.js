@@ -53,7 +53,42 @@ async function syncHistory() {
 
 function renderWalkForward(r) {
   const box = $("wfVerdict");
-  const s = r.summary || {};
+  const agg = r.aggregate;
+  let s = r.summary || {};
+  if (agg && agg.mode === "fixed") {
+    box.className = "val-verdict " + (agg.verdict === "stable" ? "stable" : "unstable");
+    box.textContent = agg.verdict_text;
+    const rows = (r.windows || []).map((w) => {
+      const ws = w.summary || {};
+      return `<tr>
+        <td>${w.train_bars}/${w.test_bars}/${w.step_bars}</td>
+        <td>${ws.segments ?? "--"}</td>
+        <td>${ws.profitable_segments ?? "--"}/${ws.segments ?? "--"}</td>
+        <td class="${(ws.median_return || 0) >= 0 ? "up" : "down"}">${fmtSigned(ws.median_return, 2, "%")}</td>
+        <td>${fmtSigned(ws.worst_return, 2, "%")}</td>
+      </tr>`;
+    }).join("");
+    $("wfTable").innerHTML = `<table class="val-table"><thead><tr><th>训练/测试/步进</th><th>段数</th><th>盈利段</th><th>中位</th><th>最差</th></tr></thead><tbody>${rows}</tbody></table>`;
+    return;
+  }
+  if (agg) {
+    box.className = "val-verdict " + (agg.verdict === "stable" ? "stable" : "unstable");
+    box.textContent = agg.verdict_text;
+    const rows = (r.windows || []).map((w) => {
+      const ws = w.summary || {};
+      return `<tr>
+        <td>${w.train_bars}/${w.test_bars}/${w.step_bars}</td>
+        <td>${ws.segments ?? "--"}</td>
+        <td>${ws.profitable_segments ?? "--"}/${ws.segments ?? "--"}</td>
+        <td class="${(ws.median_return || 0) >= 0 ? "up" : "down"}">${fmtSigned(ws.median_return, 2, "%")}</td>
+        <td>${fmtSigned(ws.worst_return, 2, "%")}</td>
+        <td>${((ws.param_stability || 0) * 100).toFixed(0)}%</td>
+        <td>${ws.verdict ?? "--"}</td>
+      </tr>`;
+    }).join("");
+    $("wfTable").innerHTML = `<table class="val-table"><thead><tr><th>训练/测试/步进</th><th>段数</th><th>盈利段</th><th>中位</th><th>最差</th><th>参数稳定</th><th>判定</th></tr></thead><tbody>${rows}</tbody></table>`;
+    return;
+  }
   box.className = "val-verdict " + (s.verdict || "");
   box.textContent = r.ok
     ? `${s.verdict_text} 样本外 ${s.profitable_segments}/${s.segments} 段盈利 · 中位数 ${fmtSigned(s.median_return, 2, "%")} · 最差 ${fmtSigned(s.worst_return, 2, "%")} · 参数稳定度 ${(s.param_stability * 100).toFixed(0)}%`
@@ -86,6 +121,8 @@ async function runWalkForward() {
       body: {
         symbol: S.symbol, interval: $("valInterval").value,
         strategy: $("valStrategy").value,
+        multi: $("valMulti").checked,
+        mode: $("valMode").value,
         train_bars: Number($("valTrain").value) || 4000,
         test_bars: Number($("valTest").value) || 800,
         step_bars: Number($("valStep").value) || 800,
@@ -164,7 +201,7 @@ async function runSensitivity() {
 function bindValidationEvents() {
   const sel = $("valInterval");
   if (!sel) return;
-  sel.innerHTML = Object.keys(SEC).map((iv) => `<option value="${iv}" ${iv === "1h" ? "selected" : ""}>${iv.toUpperCase()}</option>`).join("");
+  sel.innerHTML = Object.keys(SEC).map((iv) => `<option value="${iv}" ${iv === (S.cfg?.engine.interval || "4h") ? "selected" : ""}>${iv.toUpperCase()}</option>`).join("");
   $("btnSyncHistory").addEventListener("click", syncHistory);
   $("btnWalkForward").addEventListener("click", runWalkForward);
   $("btnMonteCarlo").addEventListener("click", runMonteCarlo);

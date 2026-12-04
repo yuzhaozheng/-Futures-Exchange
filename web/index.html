@@ -315,6 +315,11 @@
         <option value="composite">综合策略（五票加权）</option>
         <option value="gated">门控策略（4x 高周期 + 状态机）</option>
       </select></label>
+      <label>模式<select id="valMode" class="select">
+        <option value="fixed">固定参数（推荐）</option>
+        <option value="optimize">逐段寻优</option>
+      </select></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="valMulti" checked /> 多窗口聚合</label>
       <label>训练根数<input id="valTrain" type="number" min="600" value="4000" /></label>
       <label>测试根数<input id="valTest" type="number" min="200" value="800" /></label>
       <label>步进根数<input id="valStep" type="number" min="100" value="800" /></label>

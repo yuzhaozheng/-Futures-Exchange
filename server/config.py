@@ -21,7 +21,7 @@ DEFAULTS: dict[str, Any] = {
     "engine": {
         "enabled": True,
         "auto_trade": False,       # 是否让模拟盘按信号自动下单
-        "interval": "5m",
+        "interval": "4h",
         "threshold": 38.0,         # 综合分绝对值超过该值才给出方向
         "close_on_flat": False,    # 综合信号回到中性时是否平仓（频繁触发会增加交易成本）
         "cooldown_bars": 2,        # 同方向重复开仓冷却（K线根数）
