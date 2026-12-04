@@ -125,11 +125,14 @@ class GateClient:
         data = await self._request("GET", FUT, f"/{self.settle}/contracts")
         return data if isinstance(data, list) else []
 
-    async def candles(self, symbol: str, interval: str = "5m", limit: int = 500) -> list[dict[str, Any]]:
-        raw = await self._request(
-            "GET", FUT, f"/{self.settle}/candlesticks",
-            {"contract": symbol, "interval": interval, "limit": min(2000, max(10, int(limit)))},
-        ) or []
+    async def candles(self, symbol: str, interval: str = "5m", limit: int = 500,
+                  *, until: Optional[int] = None) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"contract": symbol, "interval": interval,
+                                  "limit": min(2000, max(10, int(limit)))}
+        # to=T 返回 T 之前的 K 线，用于向后翻页拉长历史
+        if until is not None:
+            params["to"] = int(until)
+        raw = await self._request("GET", FUT, f"/{self.settle}/candlesticks", params) or []
         out = []
         for k in raw:
             try:

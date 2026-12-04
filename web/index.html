@@ -290,6 +290,67 @@
   <div class="hint" id="btNote">先选好周期与策略，点击「运行回测」。寻优为小网格搜索，结果需用不同时间段复核。</div>
 </section>
 
+<section class="panel validation-panel">
+  <div class="panel-head">
+    <span>验证 · 这套策略真的可靠吗？</span>
+    <span class="muted small">滚动样本外 + 蒙特卡洛 + 参数敏感性 · 回答"收益是策略还是运气"</span>
+  </div>
+
+  <div class="val-block">
+    <div class="val-title"><b>1. 准备历史数据</b><span class="muted small">Gate 最多保留约 10000 根；1h≈14 个月，5m≈35 天</span></div>
+    <div class="val-controls">
+      <label>周期<select id="valInterval" class="select"></select></label>
+      <label>目标根数<input id="valTarget" type="number" min="200" max="10000" value="8760" /></label>
+      <button class="btn ghost" id="btnSyncHistory">同步历史</button>
+      <span class="val-status" id="histStatus">未检查</span>
+    </div>
+    <div class="val-progress"><i id="histProgress"></i></div>
+    <p class="hint" id="histNote">验证主推 1h / 4h；5m 数据太短，长周期样本外无意义。</p>
+  </div>
+
+  <div class="val-block">
+    <div class="val-title"><b>2. 滚动样本外</b><span class="muted small">每段只在训练窗口寻优，冻结参数到未见过的测试段</span></div>
+    <div class="val-controls">
+      <label>训练根数<input id="valTrain" type="number" min="600" value="4000" /></label>
+      <label>测试根数<input id="valTest" type="number" min="200" value="800" /></label>
+      <label>步进根数<input id="valStep" type="number" min="100" value="800" /></label>
+      <button class="btn primary" id="btnWalkForward">开始验证</button>
+    </div>
+    <div class="val-progress"><i id="wfProgress"></i></div>
+    <div class="val-verdict" id="wfVerdict"></div>
+    <div class="val-table-wrap" id="wfTable"></div>
+  </div>
+
+  <div class="val-block">
+    <div class="val-title"><b>3. 蒙特卡洛</b><span class="muted small">bootstrap 抽样交易 / 扰动 K 线，看收益是不是靠少数交易或特定路径</span></div>
+    <div class="val-controls">
+      <label>模拟次数<input id="mcRuns" type="number" min="20" max="1000" value="200" /></label>
+      <label>方式<select id="mcMode" class="select">
+        <option value="bootstrap">交易抽样（快）</option>
+        <option value="candles">K 线扰动（慢）</option>
+      </select></label>
+      <button class="btn ghost" id="btnMonteCarlo">运行模拟</button>
+      <span class="val-status" id="mcStatus"></span>
+    </div>
+    <div class="val-progress"><i id="mcProgress"></i></div>
+    <div id="mcResult" class="val-result"></div>
+  </div>
+
+  <div class="val-block">
+    <div class="val-title"><b>4. 参数敏感性</b><span class="muted small">最优点是平台还是尖峰？尖峰通常意味着过拟合</span></div>
+    <div class="val-controls">
+      <label>参数<select id="sensParam" class="select">
+        <option value="threshold">信号阈值</option>
+        <option value="stop_atr_mult">ATR 止损</option>
+        <option value="tp_rr">盈亏比</option>
+      </select></label>
+      <button class="btn ghost" id="btnSensitivity">扫描</button>
+      <span class="val-status" id="sensStatus"></span>
+    </div>
+    <div id="sensResult" class="val-result"></div>
+  </div>
+</section>
+
 <footer class="foot">
   仅用于研究与教学，不构成任何投资建议。实盘交易请在 Gate 官方核实接口权限与风控，自行承担全部风险。
 </footer>
@@ -416,6 +477,7 @@
 
 <script src="/static/vendor/echarts.min.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/validation.js"></script>
 </body>
 </html>
 

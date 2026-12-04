@@ -122,6 +122,19 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 规则一致性单测：`python tests/test_rules.py`（13 项）与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。
 
+### 6.1 验证工具（回答「收益是策略还是运气」）
+
+页面底部「验证」面板，四步：
+
+1. **同步历史**：Gate 每个周期最多约 10000 根；1h ≈ 14 个月、4h ≈ 55 个月、5m 仅 ≈ 35 天。所以长周期验证请用 1h/4h，5m 只适合短期检查。
+2. **滚动样本外（Walk-Forward）**：每段只在训练窗口内寻优，冻结参数到从未见过的测试段，输出每段收益/回撤/参数与稳定性结论（`stable` / `unstable`）。
+3. **蒙特卡洛**：`bootstrap` 有放回抽样交易（看是否依赖少数大赚交易）、`candles` 扰动价格路径（看是否依赖特定行情）。输出收益分布、5%/95% 分位、盈利概率。
+4. **参数敏感性**：单参数扫描，最优点周围分数接近 = 稳定平台；尖峰 = 过拟合风险。
+
+数据缓存到 `data/history.db`，回测/寻优优先读本地，断网也能跑。
+
+> 验证结论可能是「不建议实盘」——那也是有价值的结果。别把样本内最优参数当未来。
+
 ## 7. 模拟账户规则
 
 - 初始 10,000 USDT，杠杆上限 3x（名义价值 / 权益）。
@@ -186,6 +199,12 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 | POST | `/api/paper/close` | 模拟平仓（可选 `id`） |
 | POST | `/api/paper/reset` | 重置账本 |
 | GET | `/api/alerts` / POST `/api/alerts/ack` | 告警列表 / 已读 |
+| GET | `/api/history/status` | 本地历史缓存状态（根数、时间跨度） |
+| POST | `/api/history/sync` | 后台同步历史 K 线 |
+| POST | `/api/walkforward` | 滚动样本外验证（后台任务） |
+| POST | `/api/montecarlo` | 蒙特卡洛模拟（后台任务） |
+| POST | `/api/sensitivity` | 参数敏感性扫描 |
+| GET | `/api/job/{id}` | 后台任务进度与结果 |
 | POST | `/api/live/preview` | 实盘下单预检（不发送） |
 | POST | `/api/live/open` | 实盘市价开仓（需 `confirm=true`） |
 | POST | `/api/live/close` | 实盘平仓（需 `confirm=true`） |

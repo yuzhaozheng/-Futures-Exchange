@@ -19,10 +19,12 @@ from .backtest import optimize, run_backtest
 from .config import CONFIG_PATH, DATA_DIR, DB_PATH, ROOT, Config, sanitize
 from .engine import Engine
 from .gate import GateClient, GateError
+from .history import HistoryStore
 from .live import LiveBroker, LiveError
 from .market import INTERVAL_SEC, INTERVALS, MarketFeed
 from .notify import Notifier
 from .paper import PaperBroker, PaperError
+from .validation import monte_carlo, sensitivity, walk_forward
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
@@ -46,9 +48,40 @@ market = MarketFeed(_initial_cfg, client)
 live = LiveBroker(_initial_cfg, client)
 engine = Engine(config, market, paper, live)
 notifier = Notifier(config, paper, market)
+history = HistoryStore(client)
 
 _backtest_lock = asyncio.Lock()
 _optimize_lock = asyncio.Lock()
+_validation_lock = asyncio.Lock()
+_jobs: dict[str, dict[str, Any]] = {}
+
+
+def _new_job(kind: str) -> str:
+    job_id = f"{kind}-{int(time.time() * 1000)}-{len(_jobs)}"
+    _jobs[job_id] = {
+        "kind": kind, "status": "queued", "progress": 0.0,
+        "message": "排队中", "result": None, "error": "", "ts": time.time(),
+    }
+    return job_id
+
+
+def _job_progress(job_id: str):
+    def cb(pct: float, msg: str) -> None:
+        if job_id in _jobs:
+            _jobs[job_id].update(progress=float(pct), message=str(msg))
+    return cb
+
+
+async def _run_job(job_id: str, fn, *args, **kwargs) -> None:
+    if job_id not in _jobs:
+        return
+    _jobs[job_id]["status"] = "running"
+    try:
+        result = await fn(*args, **kwargs)
+        _jobs[job_id].update(status="done", progress=100.0, message="完成", result=result)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("后台任务 %s 失败", job_id)
+        _jobs[job_id].update(status="error", error=str(exc)[:400], message=str(exc)[:200])
 
 
 def _apply_runtime(cfg: dict[str, Any]) -> None:
@@ -494,6 +527,148 @@ async def api_notify_test() -> dict[str, Any]:
     if not config.data()["notify"]["enabled"]:
         raise HTTPException(400, "请先启用 Server酱推送（并保存）")
     return await notifier.send_test()
+
+
+# ---------------- Phase 2：历史数据与验证 ----------------
+@app.get("/api/history/status")
+async def api_history_status() -> dict[str, Any]:
+    return history.stats()
+
+
+@app.post("/api/history/sync")
+async def api_history_sync(payload: dict[str, Any]) -> dict[str, Any]:
+    sym = str(payload.get("symbol") or config.data()["symbol"]).upper()
+    interval = str(payload.get("interval") or "1h")
+    if interval not in INTERVALS:
+        raise HTTPException(400, "周期无效")
+    target = max(200, min(10000, int(payload.get("target_bars") or 8760)))
+    job_id = _new_job("history")
+    asyncio.create_task(_run_job(
+        job_id, history.sync, sym, interval, target, _job_progress(job_id),
+    ))
+    return {"ok": True, "job_id": job_id}
+
+
+def _load_for_validation(symbol: str, interval: str, limit: int) -> tuple[list[dict[str, Any]], str]:
+    """优先读本地缓存；缓存不足则回退实时 API（并记录来源）。"""
+    rows = history.load(symbol, interval)
+    if len(rows) >= limit:
+        return rows[-limit:], "cache"
+    live_rows = market.all_candles(interval)
+    if len(live_rows) >= limit:
+        return live_rows[-limit:], "market"
+    return rows, "cache"
+
+
+@app.post("/api/walkforward")
+async def api_walkforward(payload: dict[str, Any]) -> dict[str, Any]:
+    if _validation_lock.locked():
+        raise HTTPException(429, "已有验证任务在运行，请稍候")
+    sym = str(payload.get("symbol") or config.data()["symbol"]).upper()
+    interval = str(payload.get("interval") or "1h")
+    if interval not in INTERVALS:
+        raise HTTPException(400, "周期无效")
+    need = int(payload.get("train_bars") or 4000) + int(payload.get("test_bars") or 800)
+    # 尽量用满本地缓存（最多 10000 根），滚动段数才足够
+    rows, source = _load_for_validation(sym, interval, 10000)
+    if len(rows) < 1200:
+        raise HTTPException(400, "历史数据不足，请先同步更长历史（建议 1h ≥ 6000 根）")
+    job_id = _new_job("walkforward")
+    _jobs[job_id]["source"] = source
+
+    async def _work():
+        cfg = _backtest_cfg(config.data(), payload.get("overrides") or {})
+        result = await asyncio.to_thread(
+            walk_forward, rows, cfg,
+            str(payload.get("strategy") or "composite"),
+            int(payload.get("train_bars") or 4000),
+            int(payload.get("test_bars") or 800),
+            int(payload.get("step_bars") or 800),
+            int(payload.get("warmup_bars") or 250),
+            float(payload.get("initial_equity") or 10000),
+            interval, int(payload.get("max_combos") or 200),
+            _job_progress(job_id),
+        )
+        result["source"] = source
+        result["symbol"] = sym
+        result["interval"] = interval
+        return result
+
+    asyncio.create_task(_run_job(job_id, _work))
+    return {"ok": True, "job_id": job_id, "source": source, "bars": len(rows)}
+
+
+@app.post("/api/montecarlo")
+async def api_montecarlo(payload: dict[str, Any]) -> dict[str, Any]:
+    if _validation_lock.locked():
+        raise HTTPException(429, "已有验证任务在运行，请稍候")
+    sym = str(payload.get("symbol") or config.data()["symbol"]).upper()
+    interval = str(payload.get("interval") or "1h")
+    limit = max(300, min(3000, int(payload.get("limit") or 800)))
+    rows, source = _load_for_validation(sym, interval, limit)
+    if len(rows) < 300:
+        raise HTTPException(400, "历史数据不足")
+
+    async def _work():
+        cfg = _backtest_cfg(config.data(), payload.get("overrides") or {})
+        warm = int(payload.get("warmup_bars") or 250)
+        bt = await asyncio.to_thread(
+            run_backtest, rows, cfg, str(payload.get("strategy") or "composite"),
+            float(payload.get("initial_equity") or 10000), interval, None, True, warm,
+        )
+        if not bt.get("ok"):
+            return bt
+        mode = str(payload.get("mode") or "bootstrap")
+        if mode not in ("bootstrap", "candles"):
+            raise HTTPException(400, "模式只能是 bootstrap 或 candles")
+        bt = await asyncio.to_thread(
+            run_backtest, rows, cfg, str(payload.get("strategy") or "composite"),
+            float(payload.get("initial_equity") or 10000), interval, None, True, warm,
+        )
+        if not bt.get("ok"):
+            return bt
+        mc = await asyncio.to_thread(
+            monte_carlo, bt["trades"], bt["equity_curve"],
+            rows, cfg, str(payload.get("strategy") or "composite"), interval,
+            int(payload.get("runs") or 200), mode,
+            float(payload.get("initial_equity") or 10000), warm,
+            _job_progress(job_id),
+        )
+        mc["source"] = source
+        mc["symbol"] = sym
+        mc["interval"] = interval
+        return mc
+
+    job_id = _new_job("montecarlo")
+    asyncio.create_task(_run_job(job_id, _work))
+    return {"ok": True, "job_id": job_id, "source": source}
+
+
+@app.get("/api/job/{job_id}")
+async def api_job_status(job_id: str) -> dict[str, Any]:
+    job = _jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "任务不存在")
+    return dict(job)
+
+
+@app.post("/api/sensitivity")
+async def api_sensitivity(payload: dict[str, Any]) -> dict[str, Any]:
+    sym = str(payload.get("symbol") or config.data()["symbol"]).upper()
+    interval = str(payload.get("interval") or "1h")
+    limit = max(300, min(3000, int(payload.get("limit") or 800)))
+    rows, source = _load_for_validation(sym, interval, limit)
+    if len(rows) < 300:
+        raise HTTPException(400, "历史数据不足")
+    cfg = _backtest_cfg(config.data(), payload.get("overrides") or {})
+    result = await asyncio.to_thread(
+        sensitivity, rows, cfg, str(payload.get("strategy") or "composite"),
+        str(payload.get("param") or "threshold"),
+        float(payload.get("initial_equity") or 10000), interval,
+        int(payload.get("warmup_bars") or 250),
+    )
+    result["source"] = source
+    return result
 
 
 @app.post("/api/live/preview")

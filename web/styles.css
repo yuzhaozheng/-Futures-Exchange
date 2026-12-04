@@ -153,7 +153,7 @@ button { font-family: inherit; }
   cursor: pointer; min-height: 32px; white-space: nowrap;
 }
 .symbol-btn:hover { border-color: #634a33; background: var(--panel-3); }
-.symbol-btn i { font-style: normal; color: var(--muted); font-size: 10px; }
+.symbol-btn i { font-style: normal; color: var(--muted); font-size: 11px; }
 
 .symbol-card { width: min(460px, 94vw); }
 .symbol-body { padding: 12px 18px 16px; }
@@ -599,6 +599,40 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .cfg-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; }
 .cfg-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
 .cfg-sub { font-size: 11.5px; color: var(--text-2); margin: 10px 0 6px; padding-left: 8px; border-left: 2px solid var(--line-2); }
+
+/* ============================== Phase 2 验证 ============================== */
+.validation-panel { margin: 0 12px 16px; }
+.val-block { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.val-block:last-child { border-bottom: 0; }
+.val-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.val-title b { font-size: 13.5px; color: var(--text); }
+.val-controls { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.val-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+.val-controls input, .val-controls .select { min-height: 32px; }
+.val-status { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.val-progress { height: 4px; border-radius: 3px; background: var(--panel-3); margin-top: 10px; overflow: hidden; }
+.val-progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+.val-verdict { margin-top: 10px; padding: 9px 11px; border-radius: 8px; font-size: 12px; line-height: 1.6; }
+.val-verdict.stable { background: var(--up-dim); color: var(--up); border: 1px solid rgba(76,191,139,.35); }
+.val-verdict.unstable { background: var(--down-dim); color: var(--down); border: 1px solid rgba(224,97,79,.35); }
+.val-table-wrap { max-height: 320px; overflow: auto; margin-top: 10px; }
+.val-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.val-table th, .val-table td { padding: 6px 9px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.val-table th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: 11px; }
+.val-table th:first-child, .val-table td:first-child { text-align: left; }
+.val-table td { color: var(--text-2); }
+.val-result { margin-top: 10px; font-size: 11.5px; color: var(--text-2); line-height: 1.7; }
+.val-result b { color: var(--text); }
+.histogram { display: flex; align-items: flex-end; gap: 2px; height: 90px; margin: 10px 0 4px; }
+.histogram i { flex: 1; background: var(--accent); opacity: .65; min-height: 1px; }
+.histogram i.neg { background: var(--down); }
+.histogram i.actual { opacity: 1; background: var(--gold); }
+.sens-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.sens-row span { width: 74px; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.sens-row i { height: 9px; border-radius: 2px; background: var(--accent); min-width: 2px; }
+.sens-row i.best { background: var(--gold); }
+
+.validation-panel .hint { font-size: 11.5px; }
 
 /* ============================== 其他 ============================== */
 .foot { text-align: center; padding: 0 20px 22px; color: var(--muted); font-size: 11.5px; }
