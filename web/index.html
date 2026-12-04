@@ -364,9 +364,15 @@
         <button data-cat="indices" role="tab">指数</button>
       </div>
       <input id="symbolSearch" type="text" placeholder="搜索 BTC、SOL、PEPE…" autocomplete="off" />
-      <div class="sym-head"><span>合约</span><span>24h 成交额</span><span>涨跌</span></div>
+      <div class="sym-sort" id="symSort" role="group" aria-label="排序方式">
+        <button data-sort="vol" class="active">成交额</button>
+        <button data-sort="gain">涨幅</button>
+        <button data-sort="loss">跌幅</button>
+        <button data-sort="name">名称</button>
+      </div>
+      <div class="sym-head"><span>合约 <em id="symCount"></em></span><span>24h 成交额</span><span>涨跌</span></div>
       <div class="symbol-list" id="symbolList"><div class="empty">正在加载合约列表…</div></div>
-      <p class="hint" id="symbolHint">按 24h 成交额排序。切换前需先平仓；账户盈亏为跨币种累计。</p>
+      <p class="hint" id="symbolHint">默认按 24h 成交额排序，可切涨幅/跌幅/名称。切换前需先平仓；账户盈亏为跨币种累计。</p>
     </div>
   </div>
 </div>
@@ -412,3 +418,4 @@
 <script src="/static/app.js"></script>
 </body>
 </html>
+

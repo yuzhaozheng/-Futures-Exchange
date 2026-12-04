@@ -24,7 +24,7 @@ const S = {
   overlay: { ema: true, boll: false, ema200: true }, osc: "macd",
   lastPoll: 0, btResult: null, stratCacheKey: "",
   mode: "beginner", qside: "LONG", riskPreset: 1, levelSide: null,
-  symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false, symCat: "all",
+  symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false, symCat: "all", symSort: "vol",
 };
 
 /* ============================== 工具 ============================== */
@@ -36,6 +36,25 @@ function fmtSigned(n, d = 2, suffix = "") {
   if (n === null || n === undefined || Number.isNaN(Number(n))) return "--";
   const v = Number(n);
   return (v > 0 ? "+" : "") + fmt(v, d) + suffix;
+}
+
+/** 价格自适应精度：0.06 显示 4 位，0.00001234 显示 8 位，1500 显示 2 位 */
+function priceDigits(v) {
+  const n = Math.abs(Number(v) || 0);
+  if (!n) return 2;
+  if (n >= 1000) return 2;
+  if (n >= 100) return 2;
+  if (n >= 1) return 3;
+  if (n >= 0.1) return 4;
+  if (n >= 0.01) return 5;
+  if (n >= 0.001) return 6;
+  if (n >= 0.0001) return 7;
+  return 8;
+}
+
+function fmtPrice(v, d) {
+  if (v === null || v === undefined || v === "" || Number.isNaN(Number(v))) return "--";
+  return fmt(v, d === undefined ? priceDigits(v) : d);
 }
 const pad = (n) => String(n).padStart(2, "0");
 function fmtFull(ts) {
@@ -172,13 +191,20 @@ function fmtVol(v) {
   return String(Math.round(n));
 }
 
-function renderSymbolList(q = "", cat = "all") {
+function renderSymbolList(q = "", cat = "all", sort = "vol") {
   const kw = String(q || "").trim().toUpperCase();
-  const list = (S.symbols || [])
+  const matched = (S.symbols || [])
     .filter((x) => (cat === "all" ? true : cat === "hot" ? x.volume >= 5e7 : x.category === cat))
     .filter((x) => !kw || x.base.includes(kw) || x.symbol.includes(kw))
-    .sort((a, b) => (b.volume || 0) - (a.volume || 0))
-    .slice(0, 300);
+    .sort((a, b) => {
+      if (sort === "gain") return (b.change_pct || 0) - (a.change_pct || 0);
+      if (sort === "loss") return (a.change_pct || 0) - (b.change_pct || 0);
+      if (sort === "name") return a.base.localeCompare(b.base);
+      return (b.volume || 0) - (a.volume || 0);
+    });
+  const list = matched.slice(0, 1200);
+  const cnt = $("symCount");
+  if (cnt) cnt.textContent = matched.length > list.length ? `${list.length} / ${matched.length}` : `${matched.length}`;
   $("symbolList").innerHTML = list.length
     ? list.map((x) => {
       const up = Number(x.change_pct) >= 0;
@@ -211,7 +237,7 @@ async function openSymbolModal() {
       return;
     }
   }
-  renderSymbolList("", S.symCat);
+  renderSymbolList("", S.symCat, S.symSort || "vol");
   setTimeout(() => $("symbolSearch").focus(), 60);
 }
 
@@ -227,10 +253,23 @@ async function switchSymbol(sym) {
     setSymbolUI(r.symbol, r.base);
     closeSymbolModal();
     toast(`已切换至 ${r.base}/USDT`, "ok");
+    // 清掉旧币种的行情占位，避免切到新币种时短暂显示上一个币的价格
     S.snapshot = null;
     S.lastSignalBar = 0;
+    S.lastPrice = 0;
+    S.analysis = null;
+    ["hPrice", "hChange", "hMark", "hHigh", "hLow", "hFunding", "hOi", "hLsr", "hImb"].forEach((id) => {
+      const el = $(id);
+      if (el) { el.textContent = "--"; el.className = el.className.replace(/\b(up|down)\b/g, "").trim(); }
+    });
+    S.chart && S.chart.clear();
     await loadConfig();
     await loadAnalysis();
+    // 新币种的行情可能还没到位：先用分析接口的价格占位，等 WS 推上来自然接管
+    if (S.analysis && S.analysis.symbol === S.symbol && S.analysis.price) {
+      S.lastPrice = S.analysis.price;
+      $("hPrice").textContent = fmtPrice(S.analysis.price);
+    }
   } catch (e) {
     toast(e.message, "error");
   } finally {
@@ -344,7 +383,7 @@ function chartOption(a) {
       lineStyle: { color: "rgba(221,162,78,.5)", type: "dashed", width: 1 },
       label: {
         show: true, position: "insideEndTop", distance: 4,
-        formatter: fmt(lastC.c, 2), fontSize: 11,
+        formatter: fmtPrice(lastC.c), fontSize: 11,
         color: "#f7edde", backgroundColor: "rgba(36,26,18,.85)",
         padding: [2, 6], borderRadius: 3,
       },
@@ -451,7 +490,7 @@ function chartOption(a) {
       },
     ],
     yAxis: [
-      { ...yBase, gridIndex: 0, axisLabel: { color: "#b5a08a", fontSize: 11, formatter: (v) => Number(v).toFixed(0) } },
+      { ...yBase, gridIndex: 0, axisLabel: { color: "#b5a08a", fontSize: 11, formatter: (v) => fmtPrice(v) } },
       { ...yBase, gridIndex: 1, axisLabel: { show: false }, splitNumber: 2 },
       {
         ...yBase, gridIndex: 2, splitNumber: 3,
@@ -486,7 +525,7 @@ function tooltipFormatter(params) {
   const chg = ((c.c / c.o - 1) * 100).toFixed(2);
   const row = (k, v, cls = "") => `<div style="display:flex;justify-content:space-between;gap:18px;line-height:1.6"><span style="color:#b5a08a">${k}</span><b class="${cls}" style="font-variant-numeric:tabular-nums">${v}</b></div>`;
   let html = `<div style="font-size:11px;color:#b5a08a;margin-bottom:4px">${fmtFull(c.t)}</div>`;
-  html += row("开", fmt(c.o)) + row("高", fmt(c.h)) + row("低", fmt(c.l)) + row("收", fmt(c.c, 2), up ? "up" : "down");
+  html += row("开", fmtPrice(c.o)) + row("高", fmtPrice(c.h)) + row("低", fmtPrice(c.l)) + row("收", fmtPrice(c.c), up ? "up" : "down");
   html += row("涨跌", (up ? "+" : "") + chg + "%", up ? "up" : "down");
   html += row("成交量", fmt(c.v, 0) + " " + S.base);
   const o = a.overlays;
@@ -602,7 +641,7 @@ function renderHeader(s) {
     clearTimeout(S.flashTimer);
     S.flashTimer = setTimeout(() => el.classList.remove("flash-up", "flash-down"), 500);
   }
-  if (price) el.textContent = fmt(price);
+  if (price) el.textContent = fmtPrice(price);
   S.lastPrice = price || S.lastPrice;
 
   const chg = Number(s.meta?.change_pct ?? s.ticker?.change_pct ?? 0);
@@ -611,9 +650,9 @@ function renderHeader(s) {
   chgEl.className = "chg " + (chg >= 0 ? "up" : "down");
 
   const m = s.meta || {};
-  $("hMark").textContent = fmt(m.mark_price);
-  $("hHigh").textContent = fmt(m.high_24h);
-  $("hLow").textContent = fmt(m.low_24h);
+  $("hMark").textContent = fmtPrice(m.mark_price);
+  $("hHigh").textContent = fmtPrice(m.high_24h);
+  $("hLow").textContent = fmtPrice(m.low_24h);
   const fr = Number(m.funding_rate || 0) * 100;
   const frEl = $("hFunding");
   frEl.textContent = fmtSigned(fr, 4, "%");
@@ -668,8 +707,8 @@ function renderSignal(sig, engine) {
   ];
   $("sigChips").innerHTML = chips.join("");
 
-  $("sigSl").textContent = sig.stop_loss ? fmt(sig.stop_loss) : "--";
-  $("sigTp").textContent = sig.take_profit ? fmt(sig.take_profit) : "--";
+  $("sigSl").textContent = sig.stop_loss ? fmtPrice(sig.stop_loss) : "--";
+  $("sigTp").textContent = sig.take_profit ? fmtPrice(sig.take_profit) : "--";
   $("sigBarTime").textContent = sig.bar_time
     ? `${(sig.interval || "").toUpperCase()} · ${fmtFull(sig.bar_time)}`
     : "等待数据";
@@ -756,14 +795,14 @@ function plainAdvice(sig) {
     return {
       tone: "long", action: "偏看涨 · 可以考虑轻仓做多",
       sub: `5 个信号里有 ${bull} 个看涨、${bear} 个看跌，综合评分 +${score.toFixed(0)}，已经越过 ${thr.toFixed(0)} 的门槛。`,
-      risk: `若开仓，系统建议止损 ${fmt(sig.stop_loss)}、止盈 ${fmt(sig.take_profit)}。当前行情：${regime}、${vol}。`,
+      risk: `若开仓，系统建议止损 ${fmtPrice(sig.stop_loss)}、止盈 ${fmtPrice(sig.take_profit)}。当前行情：${regime}、${vol}。`,
     };
   }
   if (side === "SHORT") {
     return {
       tone: "short", action: "偏看跌 · 可以考虑轻仓做空",
       sub: `5 个信号里有 ${bear} 个看跌、${bull} 个看涨，综合评分 ${score.toFixed(0)}，已经跌破 -${thr.toFixed(0)} 的门槛。`,
-      risk: `若开仓，系统建议止损 ${fmt(sig.stop_loss)}、止盈 ${fmt(sig.take_profit)}。当前行情：${regime}、${vol}。`,
+      risk: `若开仓，系统建议止损 ${fmtPrice(sig.stop_loss)}、止盈 ${fmtPrice(sig.take_profit)}。当前行情：${regime}、${vol}。`,
     };
   }
   return {
@@ -877,7 +916,7 @@ function calcQuick() {
   btn.disabled = qty <= 0;
   el.innerHTML =
     `预计${S.qside === "LONG" ? "买入" : "卖出"} <b>${qty.toFixed(4)}</b> ${S.base}（约 ${fmt(notional, 1)} USDT）<br>` +
-    `止损 <b style="color:#e0614f">${fmt(stop)}</b> · 止盈 <b style="color:#4cbf8b">${fmt(tp)}</b> · 最多亏约 <b>${fmt(riskAmt, 1)}</b> USDT`;
+    `止损 <b style="color:#e0614f">${fmtPrice(stop)}</b> · 止盈 <b style="color:#4cbf8b">${fmtPrice(tp)}</b> · 最多亏约 <b>${fmt(riskAmt, 1)}</b> USDT`;
 }
 
 function setQSide(side) {
@@ -962,12 +1001,12 @@ function renderAccount(acc, engine) {
           <span class="${roe >= 0 ? "up" : "down"}" style="margin-left:auto;font-variant-numeric:tabular-nums">${fmtSigned(roe, 2, "%")}</span>
         </div>
         <div class="pos-body">
-          <div><span>开仓价</span><b>${fmt(p.entry_price)}</b></div>
-          <div><span>标记价</span><b>${fmt(p.mark_price)}</b></div>
+          <div><span>开仓价</span><b>${fmtPrice(p.entry_price)}</b></div>
+          <div><span>标记价</span><b>${fmtPrice(p.mark_price)}</b></div>
           <div><span>浮动盈亏</span><b class="${p.unrealized >= 0 ? "up" : "down"}">${fmtSigned(p.unrealized)}</b></div>
-          <div><span>止损 / 止盈</span><b>${p.stop ? fmt(p.stop) : "--"} / ${p.take_profit ? fmt(p.take_profit) : "--"}</b></div>
+          <div><span>止损 / 止盈</span><b>${p.stop ? fmtPrice(p.stop) : "--"} / ${p.take_profit ? fmtPrice(p.take_profit) : "--"}</b></div>
           <div><span>保证金</span><b>${fmt(p.margin)}</b></div>
-          <div class="adv-pos"><span>预估强平</span><b>${fmt(p.liq_price)}</b></div>
+          <div class="adv-pos"><span>预估强平</span><b>${fmtPrice(p.liq_price)}</b></div>
         </div>
         <div class="pos-actions">
           <span class="muted small">开仓 ${fmtHM(p.opened_at)}</span>
@@ -1689,13 +1728,20 @@ function bindEvents() {
   $("symbolBtn").addEventListener("click", openSymbolModal);
   $("btnCloseSymbol").addEventListener("click", closeSymbolModal);
   $("symbolModal").addEventListener("click", (e) => { if (e.target === $("symbolModal")) closeSymbolModal(); });
-  $("symbolSearch").addEventListener("input", (e) => renderSymbolList(e.target.value, S.symCat || "all"));
+  $("symbolSearch").addEventListener("input", (e) => renderSymbolList(e.target.value, S.symCat || "all", S.symSort || "vol"));
+  $("symSort").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-sort]");
+    if (!b) return;
+    S.symSort = b.dataset.sort;
+    document.querySelectorAll("#symSort button").forEach((x) => x.classList.toggle("active", x === b));
+    renderSymbolList($("symbolSearch").value, S.symCat || "all", S.symSort);
+  });
   $("symCats").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-cat]");
     if (!b) return;
     S.symCat = b.dataset.cat;
     document.querySelectorAll("#symCats button").forEach((x) => x.classList.toggle("active", x === b));
-    renderSymbolList($("symbolSearch").value, S.symCat);
+    renderSymbolList($("symbolSearch").value, S.symCat, S.symSort || "vol");
   });
   $("symbolList").addEventListener("click", (e) => {
     const row = e.target.closest("[data-sym]");
@@ -1734,6 +1780,7 @@ function bindEvents() {
 }
 
 init();
+
 
 
 
