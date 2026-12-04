@@ -168,16 +168,41 @@ button { font-family: inherit; }
   border-top: 1px solid var(--line);
 }
 .symbol-row {
-  display: flex; align-items: center; gap: 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 84px 72px;
+  align-items: center; gap: 8px;
   padding: 9px 6px; border-bottom: 1px solid rgba(58, 44, 31, .6);
   cursor: pointer;
 }
 .symbol-row:hover { background: rgba(50, 38, 26, .55); }
 .symbol-row.active { background: var(--accent-dim); }
-.symbol-row.active b { color: var(--accent); }
-.symbol-row b { font-family: var(--mono); font-size: 12.5px; }
-.symbol-row span { font-size: 11px; color: var(--muted); margin-left: auto; }
+.symbol-row.active .sym-main b { color: var(--accent); }
+.sym-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sym-main b { font-family: var(--mono); font-size: 12.5px; }
+.sym-main em {
+  font-style: normal; font-size: 10px; padding: 1px 5px; border-radius: 4px;
+  border: 1px solid var(--line-2); color: var(--muted); white-space: nowrap;
+}
+.sym-vol { font-family: var(--mono); font-size: 11px; color: var(--muted); text-align: right; }
+.sym-chg { font-family: var(--mono); font-size: 11.5px; text-align: right; }
 .symbol-list .empty { padding: 18px 8px; }
+
+.sym-cats {
+  display: flex; gap: 4px; flex-wrap: wrap; padding-bottom: 10px;
+}
+.sym-cats button {
+  border: 1px solid var(--line); background: #191209; color: var(--muted);
+  border-radius: 7px; padding: 5px 10px; min-height: 30px;
+  font-size: 12px; cursor: pointer;
+}
+.sym-cats button:hover { color: var(--text); border-color: var(--line-2); }
+.sym-cats button.active { background: var(--panel-3); color: var(--text); border-color: var(--line-2); }
+
+.sym-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) 84px 72px;
+  gap: 8px; padding: 8px 6px 4px;
+  font-size: 10.5px; color: var(--muted);
+}
+.sym-head span:nth-child(2), .sym-head span:nth-child(3) { text-align: right; }
 .price {
   font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.8px;
   font-variant-numeric: tabular-nums;

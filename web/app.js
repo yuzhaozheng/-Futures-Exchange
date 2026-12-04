@@ -24,7 +24,7 @@ const S = {
   overlay: { ema: true, boll: false, ema200: true }, osc: "macd",
   lastPoll: 0, btResult: null, stratCacheKey: "",
   mode: "beginner", qside: "LONG", riskPreset: 1, levelSide: null,
-  symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false,
+  symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false, symCat: "all",
 };
 
 /* ============================== 工具 ============================== */
@@ -165,27 +165,42 @@ function setSymbolUI(symbol, base) {
   if (qs) qs.textContent = `卖出 ${S.base}`;
 }
 
-function renderSymbolList(q = "") {
+function fmtVol(v) {
+  const n = Number(v) || 0;
+  if (n >= 1e8) return (n / 1e8).toFixed(1) + " 亿";
+  if (n >= 1e4) return (n / 1e4).toFixed(0) + " 万";
+  return String(Math.round(n));
+}
+
+function renderSymbolList(q = "", cat = "all") {
   const kw = String(q || "").trim().toUpperCase();
   const list = (S.symbols || [])
+    .filter((x) => (cat === "all" ? true : cat === "hot" ? x.volume >= 5e7 : x.category === cat))
     .filter((x) => !kw || x.base.includes(kw) || x.symbol.includes(kw))
-    .sort((a, b) => {
-      if ((a.symbol === S.symbol) !== (b.symbol === S.symbol)) return a.symbol === S.symbol ? -1 : 1;
-      return a.symbol.localeCompare(b.symbol);
-    })
+    .sort((a, b) => (b.volume || 0) - (a.volume || 0))
     .slice(0, 300);
   $("symbolList").innerHTML = list.length
-    ? list.map((x) => `
+    ? list.map((x) => {
+      const up = Number(x.change_pct) >= 0;
+      const tag = x.category !== "crypto" ? `<em>${escapeHtml(
+        { stocks: "股票", metals: "金属", indices: "指数", forex: "外汇", commodities: "商品" }[x.category] || x.category)}</em>` : "";
+      return `
       <div class="symbol-row ${x.symbol === S.symbol ? "active" : ""}" data-sym="${x.symbol}" role="button" tabindex="0">
-        <b>${escapeHtml(x.base)}</b>
-        <span>${escapeHtml(x.symbol)}${x.multiplier ? ` · 1 张 = ${x.multiplier} ${escapeHtml(x.base)}` : ""}</span>
-      </div>`).join("")
+        <div class="sym-main"><b>${escapeHtml(x.base)}</b>${tag}</div>
+        <span class="sym-vol">${fmtVol(x.volume)}</span>
+        <span class="sym-chg ${up ? "up" : "down"}">${up ? "+" : ""}${(Number(x.change_pct) || 0).toFixed(2)}%</span>
+      </div>`;
+    }).join("")
     : `<div class="empty">没有匹配的合约</div>`;
 }
 
 async function openSymbolModal() {
   $("symbolModal").classList.add("open");
   $("symbolSearch").value = "";
+  S.symCat = S.symCat || "all";
+  document.querySelectorAll("#symCats button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.cat === S.symCat);
+  });
   if (!S.symbols) {
     $("symbolList").innerHTML = `<div class="empty">正在加载合约列表…</div>`;
     try {
@@ -196,7 +211,7 @@ async function openSymbolModal() {
       return;
     }
   }
-  renderSymbolList("");
+  renderSymbolList("", S.symCat);
   setTimeout(() => $("symbolSearch").focus(), 60);
 }
 
@@ -1674,7 +1689,14 @@ function bindEvents() {
   $("symbolBtn").addEventListener("click", openSymbolModal);
   $("btnCloseSymbol").addEventListener("click", closeSymbolModal);
   $("symbolModal").addEventListener("click", (e) => { if (e.target === $("symbolModal")) closeSymbolModal(); });
-  $("symbolSearch").addEventListener("input", (e) => renderSymbolList(e.target.value));
+  $("symbolSearch").addEventListener("input", (e) => renderSymbolList(e.target.value, S.symCat || "all"));
+  $("symCats").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-cat]");
+    if (!b) return;
+    S.symCat = b.dataset.cat;
+    document.querySelectorAll("#symCats button").forEach((x) => x.classList.toggle("active", x === b));
+    renderSymbolList($("symbolSearch").value, S.symCat);
+  });
   $("symbolList").addEventListener("click", (e) => {
     const row = e.target.closest("[data-sym]");
     if (row) switchSymbol(row.dataset.sym);

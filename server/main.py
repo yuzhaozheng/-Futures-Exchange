@@ -148,34 +148,77 @@ async def put_config(patch: dict[str, Any]) -> dict[str, Any]:
 
 _symbol_cache: dict[str, Any] = {"ts": 0.0, "items": []}
 
+CATEGORY_LABEL = {
+    "": "crypto",
+    "stocks": "stocks",
+    "metals": "metals",
+    "indices": "indices",
+    "forex": "forex",
+    "commodities": "commodities",
+}
 
-def _symbol_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+
+def _symbol_items(rows: list[dict[str, Any]], tickers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """合并 contract 与 ticker：带上成交额、涨跌幅、类目，并按成交额降序。
+
+    与 Gate 官网一致：默认按 24h 成交额排，热门币在前；
+    股票/指数/金属类合约单独标注，便于筛选。
+    """
+    tk: dict[str, dict[str, Any]] = {}
+    for t in tickers or []:
+        name = str(t.get("contract") or "").upper()
+        if name:
+            tk[name] = t
+
     items = []
     for c in rows:
         name = str(c.get("name") or "").upper()
-        base = name[:-5] if name.endswith("_USDT") else ""
+        if not name.endswith("_USDT"):
+            continue
+        base = name[:-5]
         if not base or not base.isalnum():
             continue
+        t = tk.get(name) or {}
+        try:
+            vol = float(t.get("volume_24h_quote") or 0.0)
+        except (TypeError, ValueError):
+            vol = 0.0
+        try:
+            chg = float(t.get("change_percentage") or 0.0)
+        except (TypeError, ValueError):
+            chg = 0.0
         items.append({
             "symbol": name,
             "base": base,
             "multiplier": float(c.get("quanto_multiplier") or 0),
+            "category": CATEGORY_LABEL.get(str(c.get("contract_type") or "").lower(), "crypto"),
+            "volume": round(vol, 0),
+            "change_pct": round(chg, 2),
+            "pre_market": bool(c.get("is_pre_market")),
+            "launched": int(c.get("launch_time") or 0),
         })
-    items.sort(key=lambda x: x["symbol"])
+    # 有成交额的按成交额降序；没成交额的排后面按字母
+    items.sort(key=lambda x: (-x["volume"], x["symbol"]))
     return items
 
 
 @app.get("/api/symbols")
 async def api_symbols() -> dict[str, Any]:
     now = time.time()
-    if not _symbol_cache["items"] or now - float(_symbol_cache["ts"]) > 600:
+    if not _symbol_cache["items"] or now - float(_symbol_cache["ts"]) > 300:
         try:
             rows = await client.contracts()
+            tickers = await client.all_tickers()
         except GateError as exc:
             raise HTTPException(502, f"合约列表获取失败：{exc}") from exc
-        _symbol_cache["items"] = _symbol_items(rows)
+        _symbol_cache["items"] = _symbol_items(rows, tickers)
         _symbol_cache["ts"] = now
-    return {"current": market.symbol, "symbols": _symbol_cache["items"]}
+    return {
+        "current": market.symbol,
+        "updated": int(_symbol_cache["ts"]),
+        "categories": CATEGORY_LABEL,
+        "symbols": _symbol_cache["items"],
+    }
 
 
 @app.post("/api/symbol")

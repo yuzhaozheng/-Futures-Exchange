@@ -153,6 +153,10 @@ class GateClient:
             return data[0]
         return {}
 
+    async def all_tickers(self) -> list[dict[str, Any]]:
+        data = await self._request("GET", FUT, f"/{self.settle}/tickers")
+        return data if isinstance(data, list) else []
+
     async def order_book(self, symbol: str, limit: int = 20) -> dict[str, Any]:
         return await self._request(
             "GET", FUT, f"/{self.settle}/order_book",

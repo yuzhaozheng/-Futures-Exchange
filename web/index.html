@@ -355,9 +355,18 @@
       <button class="btn ghost tiny" id="btnCloseSymbol">关闭</button>
     </div>
     <div class="modal-body symbol-body">
+      <div class="sym-cats" id="symCats" role="tablist" aria-label="合约分类">
+        <button data-cat="all" class="active" role="tab">全部</button>
+        <button data-cat="hot" role="tab">热门</button>
+        <button data-cat="crypto" role="tab">数字货币</button>
+        <button data-cat="stocks" role="tab">股票</button>
+        <button data-cat="metals" role="tab">金属</button>
+        <button data-cat="indices" role="tab">指数</button>
+      </div>
       <input id="symbolSearch" type="text" placeholder="搜索 BTC、SOL、PEPE…" autocomplete="off" />
+      <div class="sym-head"><span>合约</span><span>24h 成交额</span><span>涨跌</span></div>
       <div class="symbol-list" id="symbolList"><div class="empty">正在加载合约列表…</div></div>
-      <p class="hint" id="symbolHint">切换前需先平仓；账户盈亏为跨币种累计。</p>
+      <p class="hint" id="symbolHint">按 24h 成交额排序。切换前需先平仓；账户盈亏为跨币种累计。</p>
     </div>
   </div>
 </div>
