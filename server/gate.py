@@ -121,6 +121,10 @@ class GateClient:
     async def contract(self, symbol: str) -> dict[str, Any]:
         return await self._request("GET", FUT, f"/{self.settle}/contracts/{symbol}")
 
+    async def contracts(self) -> list[dict[str, Any]]:
+        data = await self._request("GET", FUT, f"/{self.settle}/contracts")
+        return data if isinstance(data, list) else []
+
     async def candles(self, symbol: str, interval: str = "5m", limit: int = 500) -> list[dict[str, Any]]:
         raw = await self._request(
             "GET", FUT, f"/{self.settle}/candlesticks",

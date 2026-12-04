@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
@@ -14,10 +14,14 @@
   <div class="brand">
     <div class="brand-mark">Ξ</div>
     <div class="brand-text">
-      <div class="brand-name">ETH 监控 · 策略台</div>
-      <div class="brand-sub">GATE <span class="dot-sep">·</span> USDT 永续</div>
+      <div class="brand-name" id="brandName">ETH 监控 · 策略台</div>
+      <div class="brand-sub" id="brandSub">GATE <span class="dot-sep">·</span> USDT 永续</div>
     </div>
   </div>
+
+  <button class="symbol-btn" id="symbolBtn" aria-haspopup="dialog" aria-label="切换合约">
+    <span id="symbolLabel">ETH/USDT</span><i aria-hidden="true">▾</i>
+  </button>
 
   <div class="price-block">
     <div class="price" id="hPrice">--</div>
@@ -207,10 +211,10 @@
       <div class="panel-head"><span>用虚拟资金试一笔</span><span class="pill">模拟</span></div>
       <div class="quick-side" id="quickSide">
         <button data-qside="LONG" class="active">
-          <b>看涨</b><span>买入 ETH</span>
+          <b>看涨</b><span id="quickLongSub">买入 ETH</span>
         </button>
         <button data-qside="SHORT">
-          <b>看跌</b><span>卖出 ETH</span>
+          <b>看跌</b><span id="quickShortSub">卖出 ETH</span>
         </button>
       </div>
       <div class="quick-risk">
@@ -310,7 +314,7 @@
       <div class="welcome-mark">Ξ</div>
       <div>
         <h2>3 步看懂这个页面</h2>
-        <p>这是以太坊（Gate USDT 永续）的监控与策略台。先看建议，再用虚拟资金练手，最后用回测验证。</p>
+        <p>这是 Gate USDT 永续的监控与策略台。先看建议，再用虚拟资金练手，最后用回测验证。</p>
       </div>
     </div>
     <div class="welcome-steps">
@@ -340,6 +344,20 @@
         <button class="btn ghost" id="btnWelcomeGlossary">先看名词解释</button>
         <button class="btn primary" id="btnWelcomeStart">开始使用</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="symbolModal">
+  <div class="modal-card symbol-card" role="dialog" aria-modal="true" aria-label="选择合约">
+    <div class="modal-head">
+      <span>选择合约</span>
+      <button class="btn ghost tiny" id="btnCloseSymbol">关闭</button>
+    </div>
+    <div class="modal-body symbol-body">
+      <input id="symbolSearch" type="text" placeholder="搜索 BTC、SOL、PEPE…" autocomplete="off" />
+      <div class="symbol-list" id="symbolList"><div class="empty">正在加载合约列表…</div></div>
+      <p class="hint" id="symbolHint">切换前需先平仓；账户盈亏为跨币种累计。</p>
     </div>
   </div>
 </div>

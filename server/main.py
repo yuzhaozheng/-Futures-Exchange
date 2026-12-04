@@ -146,6 +146,74 @@ async def put_config(patch: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "config": _public_cfg(cfg)}
 
 
+_symbol_cache: dict[str, Any] = {"ts": 0.0, "items": []}
+
+
+def _symbol_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    items = []
+    for c in rows:
+        name = str(c.get("name") or "").upper()
+        base = name[:-5] if name.endswith("_USDT") else ""
+        if not base or not base.isalnum():
+            continue
+        items.append({
+            "symbol": name,
+            "base": base,
+            "multiplier": float(c.get("quanto_multiplier") or 0),
+        })
+    items.sort(key=lambda x: x["symbol"])
+    return items
+
+
+@app.get("/api/symbols")
+async def api_symbols() -> dict[str, Any]:
+    now = time.time()
+    if not _symbol_cache["items"] or now - float(_symbol_cache["ts"]) > 600:
+        try:
+            rows = await client.contracts()
+        except GateError as exc:
+            raise HTTPException(502, f"合约列表获取失败：{exc}") from exc
+        _symbol_cache["items"] = _symbol_items(rows)
+        _symbol_cache["ts"] = now
+    return {"current": market.symbol, "symbols": _symbol_cache["items"]}
+
+
+@app.post("/api/symbol")
+async def api_switch_symbol(payload: dict[str, Any]) -> dict[str, Any]:
+    sym = str(payload.get("symbol") or "").strip().upper()
+    base = sym[:-5] if sym.endswith("_USDT") else ""
+    if not base or not base.isalnum():
+        raise HTTPException(400, "合约格式应为 BASE_USDT")
+    if paper.positions(True):
+        raise HTTPException(400, "请先平掉当前持仓，再切换币种（单仓位风控）")
+    if sym == market.symbol and sym == config.data()["symbol"]:
+        return {"ok": True, "symbol": sym, "base": base}
+    try:
+        contract = await client.contract(sym)
+    except GateError as exc:
+        raise HTTPException(400, f"Gate 没有 {sym} 这个合约：{exc}") from exc
+    await market.switch_symbol(sym)
+    cfg = config.update({"symbol": sym})
+    _apply_runtime(cfg)
+    try:
+        await live.refresh_contract()
+    except Exception:  # noqa: BLE001
+        log.warning("切换币种后刷新合约失败", exc_info=True)
+    engine.reset_symbol_state()
+    paper.add_alert("info", "system", f"已切换至 {sym}")
+    try:
+        await engine.force_evaluate()
+    except Exception:  # noqa: BLE001
+        log.exception("切换币种后首次评估失败")
+    return {
+        "ok": True,
+        "symbol": sym,
+        "base": base,
+        "multiplier": float(contract.get("quanto_multiplier") or 0),
+        "candles": len(market.closed_candles(cfg["engine"]["interval"], 5)),
+    }
+
+
 @app.get("/api/analysis")
 async def analysis(interval: str = "5m", limit: int = 400) -> dict[str, Any]:
     if interval not in INTERVALS:
@@ -176,6 +244,7 @@ async def analysis(interval: str = "5m", limit: int = 400) -> dict[str, Any]:
 
     return {
         "symbol": market.symbol,
+        "base": market.symbol.split("_")[0],
         "interval": interval,
         "price": market.last_price,
         "candles": [
@@ -204,7 +273,7 @@ async def analysis(interval: str = "5m", limit: int = 400) -> dict[str, Any]:
         "signal": live_sig,
         "signal_closed": closed_sig,
         "forming": bool(rows[-1]["t"] + INTERVAL_SEC.get(interval, 300) > time.time() + 1),
-        "fills": paper.fills(30),
+        "fills": paper.fills(30, symbol=market.symbol),
         "params": {"ema_fast": cfg["strategies"]["trend"]["fast"],
                    "ema_slow": cfg["strategies"]["trend"]["slow"]},
     }

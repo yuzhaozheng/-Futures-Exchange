@@ -50,6 +50,7 @@ class MarketFeed:
         self._tasks: list[asyncio.Task] = []
         self._last_rest: dict[str, float] = {}
         self._lock = asyncio.Lock()
+        self._switch_lock = asyncio.Lock()
 
     # ---------------- 生命周期 ----------------
     async def start(self) -> None:
@@ -64,7 +65,33 @@ class MarketFeed:
         self._running = False
         for t in self._tasks:
             t.cancel()
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks = []
+
+    async def switch_symbol(self, symbol: str) -> None:
+        """切换合约：停掉 WS/REST、清空缓存、按新币种重新拉数据。"""
+        symbol = symbol.upper()
+        async with self._switch_lock:
+            if symbol == self.symbol:
+                return
+            await self.stop()
+            self.symbol = symbol
+            self.candles.clear()
+            self.ticker.clear()
+            self.ticker_rest.clear()
+            self.trades.clear()
+            self.book = {"bids": [], "asks": [], "ts": 0}
+            self.funding = {}
+            self.stats = {}
+            self.contract = {}
+            self.last_price = 0.0
+            self.prev_price = 0.0
+            self.last_msg_ts = 0.0
+            self.ws_connected = False
+            self.last_error = ""
+            self._last_rest.clear()
+            await self.start()
 
     async def seed(self) -> None:
         try:

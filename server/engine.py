@@ -38,6 +38,16 @@ class Engine:
         self._live_task: Optional[asyncio.Task] = None
         self._stopping = False
 
+    def reset_symbol_state(self) -> None:
+        """切换币种后清空评估状态，避免拿旧币种的最后一根 K 线比较。"""
+        self.last_bar_t = 0
+        self.last_signal = None
+        self.last_eval_ts = 0.0
+        self.last_entry_ts = 0.0
+        self.auto_paused_reason = ""
+        self.auto_note = "自动交易关闭" if not self.config.data()["engine"]["auto_trade"] else "等待新币种信号"
+        self._armed = {"price_hi": True, "price_lo": True, "rsi_hi": True, "rsi_lo": True}
+
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="engine-loop")
         self._live_task = asyncio.create_task(self._live_loop(), name="live-loop")
@@ -264,6 +274,7 @@ class Engine:
         return {
             "ts": int(now),
             "symbol": self.market.symbol,
+            "base": self.market.symbol.split("_")[0],
             "price": price,
             "prev_price": self.market.prev_price,
             "ticker": {
@@ -288,6 +299,6 @@ class Engine:
             "meta": self.market.market_meta(),
             "alerts": self.paper.alerts(12),
             "live": self.live.status(),
-            "fills": self.paper.fills(8),
+            "fills": self.paper.fills(8, symbol=self.market.symbol),
             "equity_history": self.paper.equity_history(120),
         }

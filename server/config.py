@@ -116,6 +116,11 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     """把外部传入的配置钳制到安全范围，防止前端误填。"""
     cfg = _merge(DEFAULTS, cfg or {})
 
+    sym = str(cfg.get("symbol") or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT", sym):
+        sym = "ETH_USDT"
+    cfg["symbol"] = sym
+
     eng = cfg["engine"]
     eng["enabled"] = bool(eng.get("enabled", True))
     eng["auto_trade"] = bool(eng.get("auto_trade", False))

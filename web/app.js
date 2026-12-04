@@ -24,6 +24,7 @@ const S = {
   overlay: { ema: true, boll: false, ema200: true }, osc: "macd",
   lastPoll: 0, btResult: null, stratCacheKey: "",
   mode: "beginner", qside: "LONG", riskPreset: 1, levelSide: null,
+  symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false,
 };
 
 /* ============================== 工具 ============================== */
@@ -150,9 +151,82 @@ function setMode(mode) {
   toast(mode === "beginner" ? "已切换到新手模式，界面已简化" : "已切换到专业模式，显示全部参数", "ok");
 }
 
+function setSymbolUI(symbol, base) {
+  if (!symbol) return;
+  S.symbol = symbol;
+  S.base = String(base || symbol.split("_")[0] || "").toUpperCase();
+  const name = $("brandName"), sub = $("brandSub"), label = $("symbolLabel");
+  if (name) name.textContent = `${S.base} 监控 · 策略台`;
+  if (sub) sub.textContent = `GATE · ${S.base} / USDT 永续`;
+  if (label) label.textContent = `${S.base}/USDT`;
+  document.title = `${S.base} 监控 · 策略台 | Gate USDT 永续`;
+  const ql = $("quickLongSub"), qs = $("quickShortSub");
+  if (ql) ql.textContent = `买入 ${S.base}`;
+  if (qs) qs.textContent = `卖出 ${S.base}`;
+}
+
+function renderSymbolList(q = "") {
+  const kw = String(q || "").trim().toUpperCase();
+  const list = (S.symbols || [])
+    .filter((x) => !kw || x.base.includes(kw) || x.symbol.includes(kw))
+    .sort((a, b) => {
+      if ((a.symbol === S.symbol) !== (b.symbol === S.symbol)) return a.symbol === S.symbol ? -1 : 1;
+      return a.symbol.localeCompare(b.symbol);
+    })
+    .slice(0, 300);
+  $("symbolList").innerHTML = list.length
+    ? list.map((x) => `
+      <div class="symbol-row ${x.symbol === S.symbol ? "active" : ""}" data-sym="${x.symbol}" role="button" tabindex="0">
+        <b>${escapeHtml(x.base)}</b>
+        <span>${escapeHtml(x.symbol)}${x.multiplier ? ` · 1 张 = ${x.multiplier} ${escapeHtml(x.base)}` : ""}</span>
+      </div>`).join("")
+    : `<div class="empty">没有匹配的合约</div>`;
+}
+
+async function openSymbolModal() {
+  $("symbolModal").classList.add("open");
+  $("symbolSearch").value = "";
+  if (!S.symbols) {
+    $("symbolList").innerHTML = `<div class="empty">正在加载合约列表…</div>`;
+    try {
+      const r = await api("/api/symbols");
+      S.symbols = r.symbols || [];
+    } catch (e) {
+      $("symbolList").innerHTML = `<div class="empty">加载失败：${escapeHtml(e.message)}</div>`;
+      return;
+    }
+  }
+  renderSymbolList("");
+  setTimeout(() => $("symbolSearch").focus(), 60);
+}
+
+function closeSymbolModal() { $("symbolModal").classList.remove("open"); }
+
+async function switchSymbol(sym) {
+  if (!sym || S.switching) return;
+  if (sym === S.symbol) { closeSymbolModal(); return; }
+  S.switching = true;
+  toast(`正在切换至 ${sym.split("_")[0]} …`, "ok");
+  try {
+    const r = await api("/api/symbol", { method: "POST", body: { symbol: sym } });
+    setSymbolUI(r.symbol, r.base);
+    closeSymbolModal();
+    toast(`已切换至 ${r.base}/USDT`, "ok");
+    S.snapshot = null;
+    S.lastSignalBar = 0;
+    await loadConfig();
+    await loadAnalysis();
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    S.switching = false;
+  }
+}
+
 async function loadConfig() {
   const { config, intervals } = await api("/api/config");
   S.cfg = config;
+  if (config.symbol) setSymbolUI(config.symbol);
   renderIntervalSeg(intervals || Object.keys(SEC));
   renderBacktestOptions();
   $("ordRisk").value = config.risk.risk_per_trade_pct;
@@ -399,7 +473,7 @@ function tooltipFormatter(params) {
   let html = `<div style="font-size:11px;color:#b5a08a;margin-bottom:4px">${fmtFull(c.t)}</div>`;
   html += row("开", fmt(c.o)) + row("高", fmt(c.h)) + row("低", fmt(c.l)) + row("收", fmt(c.c, 2), up ? "up" : "down");
   html += row("涨跌", (up ? "+" : "") + chg + "%", up ? "up" : "down");
-  html += row("成交量", fmt(c.v, 0) + " ETH");
+  html += row("成交量", fmt(c.v, 0) + " " + S.base);
   const o = a.overlays;
   const add = (name, arr, digits = 2) => {
     const v = arr[i];
@@ -440,12 +514,12 @@ function renderChart(a, preserveZoom = true) {
   if (last) {
     $("mainChart").setAttribute(
       "aria-label",
-      `ETH/USDT 永续 ${a.interval} K 线图，最新收盘 ${fmt(last.c)}，综合信号${sideText} ${sig.score ?? ""} 分`
+      `${S.base}/USDT 永续 ${a.interval} K 线图，最新收盘 ${fmt(last.c)}，综合信号${sideText} ${sig.score ?? ""} 分`
     );
     const sum = $("chartSummary");
     if (sum) {
       sum.textContent =
-        `ETH 永续 ${a.interval} 周期，最新收盘 ${fmt(last.c)}，` +
+        `${S.base} 永续 ${a.interval} 周期，最新收盘 ${fmt(last.c)}，` +
         `综合信号${sideText}，评分 ${sig.score ?? "--"}，行情 ${(sig.regime && sig.regime.trend) || "--"}。`;
     }
   }
@@ -457,6 +531,7 @@ async function loadAnalysis(quiet = false) {
   try {
     const a = await api(`/api/analysis?interval=${S.interval}&limit=420`);
     S.analysis = a;
+    if (a.symbol) setSymbolUI(a.symbol, a.base);
     S.lastAnalysisAt = Date.now();
     renderChart(a, true);
     if (!S.snapshot || !S.snapshot.signal) {
@@ -786,7 +861,7 @@ function calcQuick() {
   }
   btn.disabled = qty <= 0;
   el.innerHTML =
-    `预计${S.qside === "LONG" ? "买入" : "卖出"} <b>${qty.toFixed(4)}</b> ETH（约 ${fmt(notional, 1)} USDT）<br>` +
+    `预计${S.qside === "LONG" ? "买入" : "卖出"} <b>${qty.toFixed(4)}</b> ${S.base}（约 ${fmt(notional, 1)} USDT）<br>` +
     `止损 <b style="color:#e0614f">${fmt(stop)}</b> · 止盈 <b style="color:#4cbf8b">${fmt(tp)}</b> · 最多亏约 <b>${fmt(riskAmt, 1)}</b> USDT`;
 }
 
@@ -814,7 +889,7 @@ async function quickTrade() {
       method: "POST",
       body: { side: S.qside, risk_pct: S.riskPreset, stop, tp },
     });
-    toast(`模拟${S.qside === "LONG" ? "买入" : "卖出"}成功：${r.position.qty.toFixed(4)} ETH @ ${fmt(r.position.entry_price)}`, "ok");
+    toast(`模拟${S.qside === "LONG" ? "买入" : "卖出"}成功：${r.position.qty.toFixed(4)} ${S.base} @ ${fmt(r.position.entry_price)}`, "ok");
     if (S.snapshot) { S.snapshot.account = r.account; renderAccount(r.account); }
     scheduleAnalysisReload(800);
   } catch (e) {
@@ -867,7 +942,7 @@ function renderAccount(acc, engine) {
       <div class="pos">
         <div class="pos-head">
           <b class="${long ? "up" : "down"}" style="background:${long ? "rgba(76,191,139,.12)" : "rgba(224,97,79,.12)"}">${long ? "多单" : "空单"}<span class="pro-only"> ${p.leverage}x</span></b>
-          <span>${p.qty.toFixed(4)} ETH</span>
+          <span>${p.qty.toFixed(4)} ${S.base}</span>
           <span class="muted small">#${p.id} · ${({ manual: "手动", auto: "自动", composite: "综合策略" }[p.strategy] || p.strategy || "手动")}</span>
           <span class="${roe >= 0 ? "up" : "down"}" style="margin-left:auto;font-variant-numeric:tabular-nums">${fmtSigned(roe, 2, "%")}</span>
         </div>
@@ -938,6 +1013,7 @@ function connectWS() {
 
 function handleSnapshot(s) {
   S.snapshot = s;
+  if (s.symbol) setSymbolUI(s.symbol, s.base);
   renderHeader(s);
   if (s.signal) {
     renderSignal(s.signal, s.engine);
@@ -1038,7 +1114,7 @@ function calcOrder() {
   }
   const notional = qty * price;
   $("ordCalc").innerHTML =
-    `预计 <b>${qty.toFixed(4)}</b> ETH · 名义 ${fmt(notional, 0)} USDT · 保证金 ${fmt(notional / lev, 0)} USDT` +
+    `预计 <b>${qty.toFixed(4)}</b> ${S.base} · 名义 ${fmt(notional, 0)} USDT · 保证金 ${fmt(notional / lev, 0)} USDT` +
     (dist ? `<br/><span class="muted">止损距离 ${fmt(dist)} (${(dist / price * 100).toFixed(2)}%)</span>` : `<br/><span class="muted">请填写止损价</span>`);
 }
 
@@ -1069,7 +1145,7 @@ async function submitOrder() {
         stop, tp: tp || null,
       },
     });
-    toast(`已开仓 ${r.position.qty.toFixed(4)} ETH @ ${fmt(r.position.entry_price)}`, "ok");
+    toast(`已开仓 ${r.position.qty.toFixed(4)} ${S.base} @ ${fmt(r.position.entry_price)}`, "ok");
     if (S.snapshot) { S.snapshot.account = r.account; renderAccount(r.account); }
     scheduleAnalysisReload(800);
   } catch (e) {
@@ -1595,6 +1671,19 @@ function bindEvents() {
   });
 
   $("btnHelp").addEventListener("click", openGlossary);
+  $("symbolBtn").addEventListener("click", openSymbolModal);
+  $("btnCloseSymbol").addEventListener("click", closeSymbolModal);
+  $("symbolModal").addEventListener("click", (e) => { if (e.target === $("symbolModal")) closeSymbolModal(); });
+  $("symbolSearch").addEventListener("input", (e) => renderSymbolList(e.target.value));
+  $("symbolList").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-sym]");
+    if (row) switchSymbol(row.dataset.sym);
+  });
+  $("symbolList").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    const row = e.target.closest("[data-sym]");
+    if (row) switchSymbol(row.dataset.sym);
+  });
   $("btnWelcomeStart").addEventListener("click", () => closeWelcome(true));
   $("btnWelcomeGlossary").addEventListener("click", () => { closeWelcome(true); openGlossary(); });
   $("btnCloseGlossary").addEventListener("click", closeGlossary);
@@ -1617,6 +1706,7 @@ function bindEvents() {
       $("settingsModal").classList.remove("open");
       $("welcomeModal").classList.remove("open");
       $("glossaryModal").classList.remove("open");
+      $("symbolModal").classList.remove("open");
     }
   });
 }

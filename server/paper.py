@@ -397,11 +397,16 @@ class PaperBroker:
             ).fetchall()
             return [[int(r["ts"]), round(float(r["equity"]), 2)] for r in reversed(rows)]
 
-    def fills(self, limit: int = 60) -> list[dict[str, Any]]:
+    def fills(self, limit: int = 60, symbol: Optional[str] = None) -> list[dict[str, Any]]:
         with self._lock:
-            rows = self.conn.execute(
-                "SELECT * FROM fills ORDER BY id DESC LIMIT ?", (limit,)
-            ).fetchall()
+            if symbol:
+                rows = self.conn.execute(
+                    "SELECT * FROM fills WHERE symbol=? ORDER BY id DESC LIMIT ?", (symbol, limit)
+                ).fetchall()
+            else:
+                rows = self.conn.execute(
+                    "SELECT * FROM fills ORDER BY id DESC LIMIT ?", (limit,)
+                ).fetchall()
             return [dict(r) for r in rows]
 
     def reset(self, balance: Optional[float] = None) -> dict[str, Any]:
