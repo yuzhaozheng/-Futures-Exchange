@@ -23,11 +23,13 @@ log = logging.getLogger("engine")
 
 
 class Engine:
-    def __init__(self, config: Config, market: MarketFeed, paper: PaperBroker, live: LiveBroker):
+    def __init__(self, config: Config, market: MarketFeed, paper: PaperBroker, live: LiveBroker,
+                 notifier: Any = None):
         self.config = config
         self.market = market
         self.paper = paper
         self.live = live
+        self.notifier = notifier
         self.last_bar_t = 0
         self.last_signal: Optional[dict[str, Any]] = None
         self.last_eval_ts = 0.0
@@ -136,6 +138,11 @@ class Engine:
                     f"综合信号{arrow} · 评分 {sig['score']:+.1f}（阈值 ±{sig['threshold']:.0f}）· "
                     f"价格 {sig['price']:,.2f} · {sig['regime']['trend']}",
                 )
+            if prev is not None and self.notifier is not None:
+                try:
+                    await self.notifier.notify_recommendation_change(sig, prev)
+                except Exception:  # noqa: BLE001
+                    log.exception("推荐变动邮件通知失败")
         self._check_rsi_alerts(cfg)
         if cfg["engine"]["auto_trade"]:
             await self._auto_trade(sig, cfg)

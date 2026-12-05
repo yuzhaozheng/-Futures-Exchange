@@ -1,14 +1,20 @@
-"""Server酱推送：轮询告警表，把 signal 及以上级别转发到微信。
+"""通知模块：Server酱微信推送 + SMTP 邮件推荐变动通知。
 
-- 启动时游标推到最新，不补发历史；
-- 免费额度每天 5 条，只推重要级别；
-- 失败记录 errno，可在设置页看到原因。
+- Server酱轮询告警表，把 signal 及以上级别转发到微信；
+- 邮件只在“推荐方向发生变动”时发送，不重复发送同一方向；
+- 启动时游标推到最新，不补发历史告警；
+- 邮件授权码只保存在本机 data/config.json，前端和日志均不返回明文。
 """
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
+import smtplib
+import ssl
 import time
+from email.message import EmailMessage
+from email.utils import formatdate
 from typing import Any, Optional
 
 import httpx
@@ -16,7 +22,8 @@ import httpx
 log = logging.getLogger("notify")
 
 LEVELS = {"info": 1, "signal": 2, "warn": 3, "risk": 4}
-TITLES = {"risk": "ETH 风险", "warn": "ETH 到价", "signal": "ETH 信号", "info": "ETH 提示"}
+TITLES = {"risk": "风险提醒", "warn": "到价提醒", "signal": "策略信号", "info": "策略提示"}
+SIDES = {"LONG": "做多", "SHORT": "做空", "FLAT": "观望"}
 API = "https://sctapi.ftqq.com/{key}.send"
 
 
@@ -27,21 +34,28 @@ class Notifier:
         self.market = market
         self._task: Optional[asyncio.Task] = None
         self._worker: Optional[asyncio.Task] = None
+        self._email_worker: Optional[asyncio.Task] = None
         self._queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+        self._email_queue: asyncio.Queue = asyncio.Queue(maxsize=50)
         self._client: Optional[httpx.AsyncClient] = None
         self._cursor = 0
         self.sent = 0
         self.last_ok = 0.0
         self.last_error = ""
         self.last_latency_ms = 0
+        self.email_sent = 0
+        self.email_last_ok = 0.0
+        self.email_last_error = ""
+        self.email_last_latency_ms = 0
 
     async def start(self) -> None:
         self._cursor = self._max_id()
         self._task = asyncio.create_task(self._poll_loop(), name="notify-poll")
         self._worker = asyncio.create_task(self._send_loop(), name="notify-send")
+        self._email_worker = asyncio.create_task(self._email_loop(), name="notify-email")
 
     async def stop(self) -> None:
-        for t in (self._task, self._worker):
+        for t in (self._task, self._worker, self._email_worker):
             if t:
                 t.cancel()
         if self._client is not None:
@@ -89,13 +103,24 @@ class Notifier:
             except Exception:  # noqa: BLE001
                 log.exception("推送发送失败")
 
+    async def _email_loop(self) -> None:
+        while True:
+            try:
+                event = await self._email_queue.get()
+                await self._send_recommendation_event(event)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("邮件通知发送失败")
+
     def _text(self, alert: dict[str, Any]) -> tuple[str, str]:
         level = alert.get("level", "info")
-        title = TITLES.get(level, "ETH 提示")
+        symbol = str(self.market.symbol or "ETH_USDT")
+        title = f"{symbol} {TITLES.get(level, '策略提示')}"
         price = float(self.market.last_price or 0)
         ts = time.strftime("%m-%d %H:%M:%S", time.localtime(int(alert.get("ts") or time.time())))
-        body = f"{alert.get('message', '')}\n\nETH {price:,.2f} · {ts}"
-        return title[:30], body
+        body = f"{alert.get('message', '')}\n\n{symbol} {price:,.2f} · {ts}"
+        return title[:60], body
 
     async def _send_alert(self, alert: dict[str, Any]) -> None:
         cfg = self.config.data()["notify"]
@@ -126,12 +151,127 @@ class Notifier:
             raise RuntimeError(str(data.get("data"))[:180])
         return int((time.perf_counter() - t0) * 1000)
 
+    # ---------------- 邮件：推荐方向变动 ----------------
+    @staticmethod
+    def _email_ready(cfg: dict[str, Any]) -> bool:
+        return bool(
+            str(cfg.get("smtp_host") or "").strip()
+            and str(cfg.get("username") or "").strip()
+            and str(cfg.get("password") or "").strip()
+            and str(cfg.get("to") or "").strip()
+        )
+
+    def _recommendation_text(self, event: dict[str, Any]) -> tuple[str, str]:
+        sig = event.get("signal") or {}
+        prev_side = str(event.get("prev_side") or "FLAT")
+        side = str(sig.get("side") or "FLAT")
+        symbol = str(sig.get("symbol") or self.market.symbol or "ETH_USDT")
+        interval = str(sig.get("interval") or "5m").upper()
+        old_text = SIDES.get(prev_side, prev_side)
+        new_text = SIDES.get(side, side)
+        score = float(sig.get("score") or 0)
+        threshold = float(sig.get("threshold") or 0)
+        price = float(sig.get("price") or self.market.last_price or 0)
+        regime = sig.get("regime") or {}
+        trend = regime.get("trend") or "未知"
+        volatility = regime.get("volatility") or "未知"
+        now = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+        bar_time = int(sig.get("time") or 0)
+        bar_text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(bar_time)) if bar_time else "未知"
+
+        lines = [
+            "策略推荐发生变动",
+            "",
+            f"交易对：{symbol}",
+            f"周期：{interval}",
+            f"方向：{old_text} → {new_text}",
+            f"综合评分：{score:+.1f}（阈值 ±{threshold:.0f}）",
+            f"触发价格：{price:,.2f}",
+            f"市场状态：{trend} / {volatility}",
+            f"K 线时间：{bar_text}",
+            f"通知时间：{now}",
+        ]
+        strategies = sig.get("strategies") or []
+        if strategies:
+            lines.extend(["", "子策略评分："])
+            for s in strategies:
+                if not s.get("enabled", True):
+                    continue
+                lines.append(f"- {s.get('label') or s.get('key', '策略')}：{float(s.get('score') or 0):+.1f}")
+        lines.extend(["", "这是策略台自动发送的推荐变动提醒，不构成投资建议。"])
+        subject = f"[{symbol}] 推荐变动：{old_text} → {new_text}"
+        return subject[:120], "\n".join(lines)
+
+    async def notify_recommendation_change(self, sig: dict[str, Any], prev: Optional[dict[str, Any]]) -> None:
+        """由引擎在推荐方向变化时调用；启动后的第一次评估不发送。"""
+        if not prev:
+            return
+        cfg = self.config.data()["notify"]["email"]
+        if not cfg.get("enabled") or not self._email_ready(cfg):
+            return
+        event = {"signal": copy.deepcopy(sig), "prev_side": prev.get("side") or "FLAT"}
+        try:
+            self._email_queue.put_nowait(event)
+        except asyncio.QueueFull:
+            log.warning("邮件队列已满，丢弃推荐变动通知")
+
+    async def _send_recommendation_event(self, event: dict[str, Any]) -> None:
+        cfg = self.config.data()["notify"]["email"]
+        if not cfg.get("enabled") or not self._email_ready(cfg):
+            return
+        subject, body = self._recommendation_text(event)
+        try:
+            ms = await asyncio.to_thread(self._smtp_send, dict(cfg), subject, body)
+            self.email_sent += 1
+            self.email_last_ok = time.time()
+            self.email_last_latency_ms = ms
+            self.email_last_error = ""
+            log.info("推荐变动邮件已发送: %s", subject)
+        except Exception as exc:  # noqa: BLE001
+            self.email_last_error = str(exc)[:300]
+            log.warning("推荐变动邮件发送失败: %s", exc)
+
+    def _smtp_send(self, cfg: dict[str, Any], subject: str, body: str) -> int:
+        host = str(cfg.get("smtp_host") or "").strip()
+        port = int(cfg.get("smtp_port") or 465)
+        security = str(cfg.get("security") or "ssl").lower()
+        username = str(cfg.get("username") or "").strip()
+        password = str(cfg.get("password") or "")
+        sender = str(cfg.get("from") or username).strip()
+        recipients = [x.strip() for x in str(cfg.get("to") or "").split(",") if x.strip()]
+        if not host or not username or not password or not sender or not recipients:
+            raise RuntimeError("邮件配置不完整，请填写 SMTP、账号、授权码和收件人")
+
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = sender
+        msg["To"] = ", ".join(recipients)
+        msg["Date"] = formatdate(localtime=True)
+        msg["X-Mailer"] = "Futures-Exchange-Notifier"
+        msg.set_content(body)
+
+        t0 = time.perf_counter()
+        context = ssl.create_default_context()
+        if security == "ssl":
+            with smtplib.SMTP_SSL(host, port, timeout=20, context=context) as smtp:
+                smtp.login(username, password)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as smtp:
+                smtp.ehlo()
+                if security == "starttls":
+                    smtp.starttls(context=context)
+                    smtp.ehlo()
+                smtp.login(username, password)
+                smtp.send_message(msg)
+        return int((time.perf_counter() - t0) * 1000)
+
     async def send_test(self) -> dict[str, Any]:
         cfg = self.config.data()["notify"]
         if not cfg["sendkey"]:
             return {"ok": False, "error": "还没有填写 SendKey"}
         try:
-            ms = await self._post("Server酱测试", f"ETH 策略台已接通 Server酱。\n\nETH {float(self.market.last_price or 0):,.2f}")
+            ms = await self._post("Server酱测试", f"策略台已接通 Server酱。\n\n{self.market.symbol} {float(self.market.last_price or 0):,.2f}")
             self.last_ok = time.time()
             self.last_error = ""
             return {"ok": True, "latency_ms": ms}
@@ -139,8 +279,32 @@ class Notifier:
             self.last_error = str(exc)[:200]
             return {"ok": False, "error": str(exc)[:200]}
 
+    async def send_email_test(self) -> dict[str, Any]:
+        cfg = self.config.data()["notify"]["email"]
+        if not self._email_ready(cfg):
+            return {"ok": False, "error": "邮件配置不完整，请填写 SMTP、账号、授权码和收件人"}
+        symbol = str(self.market.symbol or "ETH_USDT")
+        price = float(self.market.last_price or 0)
+        subject = f"[{symbol}] 邮件通知测试"
+        body = (
+            "策略台邮件通知已接通。\n\n"
+            f"交易对：{symbol}\n当前价格：{price:,.2f}\n"
+            f"时间：{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}\n\n"
+            "收到这封邮件，说明推荐变动通知可以正常发送。"
+        )
+        try:
+            ms = await asyncio.to_thread(self._smtp_send, dict(cfg), subject, body)
+            self.email_last_ok = time.time()
+            self.email_last_latency_ms = ms
+            self.email_last_error = ""
+            return {"ok": True, "latency_ms": ms, "to": cfg.get("to", "")}
+        except Exception as exc:  # noqa: BLE001
+            self.email_last_error = str(exc)[:300]
+            return {"ok": False, "error": str(exc)[:300]}
+
     def snapshot(self) -> dict[str, Any]:
         cfg = self.config.data()["notify"]
+        email = cfg.get("email") or {}
         return {
             "enabled": bool(cfg["enabled"]),
             "configured": bool(cfg["sendkey"]),
@@ -150,4 +314,13 @@ class Notifier:
             "last_latency_ms": self.last_latency_ms,
             "last_error": self.last_error,
             "cursor": self._cursor,
+            "email": {
+                "enabled": bool(email.get("enabled")),
+                "configured": self._email_ready(email),
+                "to": email.get("to", ""),
+                "sent": self.email_sent,
+                "last_ok": int(self.email_last_ok) if self.email_last_ok else 0,
+                "last_latency_ms": self.email_last_latency_ms,
+                "last_error": self.email_last_error,
+            },
         }

@@ -130,7 +130,7 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 
 参数寻优是**样本内网格搜索**（阈值、止损倍数、盈亏比、移动止损，最多 200 组）。最优参数只代表这段历史，换一段时间很可能完全不同。正确用法是：寻优 → 换周期/换时间段再回测 → 仍稳定才考虑小仓实盘。
 
-规则一致性单测：`python tests/test_rules.py`（13 项）与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。
+规则一致性单测：`python tests/test_rules.py`（13 项）与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。邮件配置与正文测试：`python tests/test_email_notify.py`。
 
 ### 6.1 验证工具（回答「收益是策略还是运气」）
 
@@ -169,6 +169,23 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 - 网络断开时触发单可能未生效，需到 Gate 官网核对持仓；
 - API Key 泄露等同于资金风险，不要提交到 Git，不要发给他人。
 
+## 8.1 邮件推荐变动通知
+
+页面「设置 → 邮件通知」可配置 SMTP 邮箱。通知只在综合推荐方向发生变动时发送（做多 / 做空 / 观望切换），同一方向不会重复发送。
+
+QQ 邮箱示例：
+
+| 配置 | 值 |
+| --- | --- |
+| SMTP 服务器 | `smtp.qq.com` |
+| SMTP 端口 | `465` |
+| SMTP 加密 | `SSL` |
+| 邮箱账号 | 你的 QQ 邮箱 |
+| 邮箱授权码 | QQ 邮箱设置中生成的 SMTP 授权码，不是登录密码 |
+| 收件人 | 可填一个或多个邮箱，用逗号分隔 |
+
+邮件授权码只保存在本机 `data/config.json`，接口返回和设置页都会脱敏。建议先点「发送测试邮件」，确认收件箱能收到后再保持启用。
+
 ## 9. 主要配置
 
 配置文件：`data/config.json`（首次启动自动生成，改坏了删掉即可恢复默认）。
@@ -193,6 +210,14 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 | `alerts.rsi_upper/lower` | `75/25` | RSI 告警 |
 | `live.enabled` | `false` | 实盘总开关 |
 | `live.max_contracts` | `10` | 单笔最大张数 |
+| `notify.email.enabled` | `false` | 是否发送推荐变动邮件 |
+| `notify.email.smtp_host` | `smtp.qq.com` | SMTP 服务器 |
+| `notify.email.smtp_port` | `465` | SMTP 端口 |
+| `notify.email.security` | `ssl` | `ssl` / `starttls` / `none` |
+| `notify.email.username` | 空 | SMTP 登录账号 |
+| `notify.email.password` | 空 | SMTP 授权码，仅保存在本机 |
+| `notify.email.from` | 空 | 发件人，留空时使用账号 |
+| `notify.email.to` | 空 | 收件人，多个用逗号分隔 |
 
 ## 10. HTTP 接口
 
@@ -209,6 +234,9 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 | POST | `/api/paper/close` | 模拟平仓（可选 `id`） |
 | POST | `/api/paper/reset` | 重置账本 |
 | GET | `/api/alerts` / POST `/api/alerts/ack` | 告警列表 / 已读 |
+| GET | `/api/notify/status` | Server酱 / 邮件通知状态 |
+| POST | `/api/notify/test` | 发送 Server酱测试 |
+| POST | `/api/notify/email/test` | 发送邮件通知测试 |
 | GET | `/api/history/status` | 本地历史缓存状态（根数、时间跨度） |
 | POST | `/api/history/sync` | 后台同步历史 K 线 |
 | POST | `/api/walkforward` | 滚动样本外验证（后台任务） |
@@ -234,6 +262,7 @@ jiaoyi/
 │  ├─ backtest.py      回测引擎 + 网格寻优
 │  ├─ paper.py         SQLite 模拟账本、风控、告警
 │  ├─ live.py          Gate 实盘下单（默认关闭）
+│  ├─ notify.py        Server酱 / SMTP 邮件通知
 │  └─ engine.py        1 秒循环、收盘评估、自动模拟交易
 ├─ web/
 │  ├─ index.html       单页界面

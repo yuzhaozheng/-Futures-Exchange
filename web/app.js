@@ -1481,6 +1481,10 @@ const CFG_LABELS = {
   "alerts.rsi_upper": "RSI 超买阈值", "alerts.rsi_lower": "RSI 超卖阈值",
   "alerts.signal_alert": "信号翻转告警", "alerts.sound": "声音提醒",
   "notify.enabled": "启用 Server酱", "notify.min_level": "推送级别", "notify.sendkey": "SendKey",
+  "notify.email.enabled": "启用邮件通知", "notify.email.smtp_host": "SMTP 服务器",
+  "notify.email.smtp_port": "SMTP 端口", "notify.email.security": "SMTP 加密",
+  "notify.email.username": "邮箱账号", "notify.email.password": "邮箱授权码",
+  "notify.email.from": "发件人", "notify.email.to": "收件人（逗号分隔）",
   "strategies.trend.fast": "快线 EMA", "strategies.trend.slow": "慢线 EMA",
   "strategies.trend.trend_filter": "趋势过滤 EMA", "strategies.trend.adx_min": "ADX 门槛",
   "strategies.macd.fast": "MACD 快", "strategies.macd.slow": "MACD 慢", "strategies.macd.signal": "MACD 信号",
@@ -1508,7 +1512,13 @@ function fieldHtml(path, value) {
       `<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`).join("");
     return `<label>${label}<select class="select" data-path="${path}" data-type="text">${opts}</select></label>`;
   }
-  const secret = path === "notify.sendkey";
+  if (path === "notify.email.security") {
+    const items = [["ssl", "SSL（QQ 465）"], ["starttls", "STARTTLS（587）"], ["none", "不加密"]];
+    const opts = items.map(([v, t]) =>
+      `<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`).join("");
+    return `<label>${label}<select class="select" data-path="${path}" data-type="text">${opts}</select></label>`;
+  }
+  const secret = path === "notify.sendkey" || path === "notify.email.password";
   if (secret && typeof value === "string" && value.includes("••")) value = "";
   if (typeof value === "boolean") {
     return `<label class="check" style="flex-direction:row;align-items:center;gap:7px;padding-top:14px">
@@ -1517,7 +1527,7 @@ function fieldHtml(path, value) {
   if (typeof value === "number") {
     return `<label>${label}<input type="number" step="any" data-path="${path}" data-type="number" value="${value}"/></label>`;
   }
-  const isSecret = path.includes("api_secret") || path.includes("api_key");
+  const isSecret = path.includes("api_secret") || path.includes("api_key") || path === "notify.email.password";
   return `<label>${label}<input type="${isSecret ? "password" : "text"}" data-path="${path}" data-type="text" value="${escapeHtml(value ?? "")}" placeholder="${isSecret ? "留空不修改" : ""}"/></label>`;
 }
 
@@ -1563,6 +1573,14 @@ function renderSettings() {
   html += paperKeys.map((k) => fieldHtml(`paper.${k}`, cfg.paper[k])).join("");
   html += `</div></div>`;
 
+  html += `<div class="cfg-group"><h4>邮件通知 · 推荐变动</h4><div class="cfg-grid">`;
+  const emailKeys = ["enabled", "smtp_host", "smtp_port", "security", "username", "password", "from", "to"];
+  html += emailKeys.map((k) => fieldHtml(`notify.email.${k}`, cfg.notify.email[k] ?? "")).join("");
+  html += `</div><div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">`;
+  html += `<button type="button" class="btn ghost small" id="btnTestEmail">发送测试邮件</button>`;
+  html += `<span class="hint" id="emailTestStatus"></span></div>`;
+  html += `<div class="hint" style="padding-top:8px">只在推荐方向发生变动时发送（做多 / 做空 / 观望切换）。QQ 邮箱请使用 SMTP 授权码，不是登录密码。</div></div>`;
+
   html += `<div class="cfg-group pro-only"><h4>实盘（Gate API · 默认关闭）</h4><div class="cfg-grid">`;
   html += liveKeys.map((k) => {
     if (k === "api_key" && cfg.live.api_key) {
@@ -1576,6 +1594,7 @@ function renderSettings() {
   html += `</div><div class="hint" style="padding:8px 0 0">实盘下单必须人工点击确认，策略引擎不会自动调用实盘接口。首次建议 1 张测试。</div></div>`;
 
   $("settingsForm").innerHTML = html;
+  $("btnTestEmail")?.addEventListener("click", testEmail);
 }
 
 function collectSettings() {
@@ -1597,6 +1616,30 @@ function collectSettings() {
     cur[path[path.length - 1]] = value;
   });
   return patch;
+}
+
+async function testEmail() {
+  const btn = $("btnTestEmail");
+  const status = $("emailTestStatus");
+  if (!btn || !status) return;
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "发送中…";
+  status.textContent = "";
+  try {
+    const saved = await api("/api/config", { method: "PUT", body: collectSettings() });
+    S.cfg = saved.config;
+    const r = await api("/api/notify/email/test", { method: "POST", body: {} });
+    if (!r.ok) throw new Error(r.error || "测试邮件发送失败");
+    status.textContent = `已发送至 ${r.to || "配置邮箱"}，请检查收件箱`;
+    toast("测试邮件已发送", "ok");
+  } catch (e) {
+    status.textContent = e.message;
+    toast("邮件测试失败：" + e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
 }
 
 async function saveSettings() {

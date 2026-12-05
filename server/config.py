@@ -81,11 +81,21 @@ DEFAULTS: dict[str, Any] = {
         "signal_alert": True,
         "sound": True,
     },
-    # Server酱：把 signal 及以上级别转发到微信
+    # 通知：Server酱微信推送 + SMTP 邮件推荐变动通知
     "notify": {
         "enabled": False,
         "min_level": "signal",
         "sendkey": "",
+        "email": {
+            "enabled": False,
+            "smtp_host": "smtp.qq.com",
+            "smtp_port": 465,
+            "security": "ssl",
+            "username": "",
+            "password": "",
+            "from": "",
+            "to": "",
+        },
     },
 }
 
@@ -193,6 +203,30 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     nt["min_level"] = nt.get("min_level") if nt.get("min_level") in ("info", "signal", "warn", "risk") else "signal"
     key = str(nt.get("sendkey") or "").strip()
     nt["sendkey"] = key if re.fullmatch(r"SCT[A-Za-z0-9]{8,64}", key) else ""
+
+    email = nt.setdefault("email", {})
+    email["enabled"] = bool(email.get("enabled", False))
+    host = str(email.get("smtp_host") or "smtp.qq.com").strip()
+    email["smtp_host"] = host[:255] if host else "smtp.qq.com"
+    email["smtp_port"] = int(_num(email.get("smtp_port"), 1, 65535, 465))
+    security = str(email.get("security") or "ssl").lower()
+    email["security"] = security if security in ("ssl", "starttls", "none") else "ssl"
+    username = str(email.get("username") or "").strip()
+    email["username"] = username[:255]
+    email["password"] = str(email.get("password") or "").strip()[:512]
+
+    def _address(value: Any) -> str:
+        addr = str(value or "").strip()
+        return addr if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", addr) else ""
+
+    email_from = _address(email.get("from"))
+    email["from"] = email_from or (_address(username) or "")
+    recipients = []
+    for part in re.split(r"[,;\s]+", str(email.get("to") or "")):
+        addr = _address(part)
+        if addr and addr not in recipients:
+            recipients.append(addr)
+    email["to"] = ",".join(recipients[:10])
     return cfg
 
 

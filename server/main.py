@@ -46,8 +46,8 @@ _initial_cfg = config.data()
 client = GateClient(settle=_initial_cfg["settle"], key=_initial_cfg["live"]["api_key"], secret=_initial_cfg["live"]["api_secret"])
 market = MarketFeed(_initial_cfg, client)
 live = LiveBroker(_initial_cfg, client)
-engine = Engine(config, market, paper, live)
 notifier = Notifier(config, paper, market)
+engine = Engine(config, market, paper, live, notifier)
 history = HistoryStore(client)
 
 _backtest_lock = asyncio.Lock()
@@ -107,6 +107,10 @@ def _public_cfg(cfg: dict[str, Any]) -> dict[str, Any]:
     sendkey = out["notify"].get("sendkey") or ""
     out["notify"]["sendkey"] = "••••••••" if sendkey else ""
     out["notify"]["configured"] = bool(sendkey)
+
+    email = out["notify"].setdefault("email", {})
+    email["password"] = "••••••••" if email.get("password") else ""
+    email["configured"] = bool(email.get("username") and email.get("password") and email.get("to"))
     return out
 
 
@@ -168,6 +172,11 @@ async def put_config(patch: dict[str, Any]) -> dict[str, Any]:
         value = notify_patch.get("sendkey")
         if value is None or str(value).strip() == "" or "••" in str(value):
             notify_patch.pop("sendkey", None)
+        email_patch = notify_patch.get("email")
+        if isinstance(email_patch, dict):
+            value = email_patch.get("password")
+            if value is None or str(value).strip() == "" or "••" in str(value):
+                email_patch.pop("password", None)
     stop = patch.pop("stop_engine", False)
     cfg = config.update(patch)
     _apply_runtime(cfg)
@@ -527,6 +536,11 @@ async def api_notify_test() -> dict[str, Any]:
     if not config.data()["notify"]["enabled"]:
         raise HTTPException(400, "请先启用 Server酱推送（并保存）")
     return await notifier.send_test()
+
+
+@app.post("/api/notify/email/test")
+async def api_notify_email_test() -> dict[str, Any]:
+    return await notifier.send_email_test()
 
 
 # ---------------- Phase 2：历史数据与验证 ----------------
