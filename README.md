@@ -44,6 +44,30 @@ python -m uvicorn server.main:app --host 127.0.0.1 --port 8787
 
 然后浏览器打开 <http://127.0.0.1:8787>。
 
+### 方式 C：CLI（适合模型和自动化）
+
+```powershell
+.\.venv\Scripts\fxe.exe serve
+.\.venv\Scripts\fxe.exe doctor --json
+.\.venv\Scripts\fxe.exe signal current --json
+```
+
+也可以使用模块入口：
+
+```powershell
+python -m server.cli commands --json
+python -m server.cli backtest run --interval 4h --limit 1500 --json
+```
+
+安装为命令行工具：
+
+```powershell
+pip install -e . --no-deps
+fxe commands --json
+```
+
+完整命令、JSON 输出约定和安全确认规则见 [docs/CLI.md](docs/CLI.md)。
+
 macOS / Linux：
 
 ```bash
@@ -130,7 +154,7 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 
 参数寻优是**样本内网格搜索**（阈值、止损倍数、盈亏比、移动止损，最多 200 组）。最优参数只代表这段历史，换一段时间很可能完全不同。正确用法是：寻优 → 换周期/换时间段再回测 → 仍稳定才考虑小仓实盘。
 
-规则一致性单测：`python tests/test_rules.py`（13 项）与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。邮件配置与正文测试：`python tests/test_email_notify.py`。
+规则一致性单测：`python tests/test_rules.py`（13 项）与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。邮件配置与正文测试：`python tests/test_email_notify.py`。CLI 测试：`python tests/test_cli.py`。
 
 ### 6.1 验证工具（回答「收益是策略还是运气」）
 
@@ -263,6 +287,8 @@ jiaoyi/
 │  ├─ paper.py         SQLite 模拟账本、风控、告警
 │  ├─ live.py          Gate 实盘下单（默认关闭）
 │  ├─ notify.py        Server酱 / SMTP 邮件通知
+│  ├─ cli.py           模型友好的命令行入口
+│  ├─ __main__.py      python -m server 入口
 │  └─ engine.py        1 秒循环、收盘评估、自动模拟交易
 ├─ web/
 │  ├─ index.html       单页界面
@@ -271,6 +297,8 @@ jiaoyi/
 │  └─ vendor/          ECharts 本地文件（无需 CDN）
 ├─ data/               config.json / paper.db / app.log（自动生成）
 ├─ docs/dashboard.png  界面截图
+├─ docs/CLI.md         CLI 命令与模型调用约定
+├─ pyproject.toml      可安装包与 fxe console script
 ├─ requirements.txt
 ├─ start.bat / start.ps1
 └─ README.md

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "futures-exchange"
+version = "1.1.0"
+description = "Gate USDT perpetual monitoring, strategy, backtest and trading CLI"
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "httpx>=0.27",
+  "websockets>=12.0",
+]
+
+[project.scripts]
+fxe = "server.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["server*"]
