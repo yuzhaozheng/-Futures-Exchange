@@ -22,7 +22,7 @@ const S = {
   side: "LONG", levelsDirty: false, lastAnalysisAt: 0, loadingAnalysis: false,
   reloadTimer: null, lastChartTick: 0, lastPrice: 0, flashTimer: null,
   overlay: { ema: true, boll: false, ema200: true }, osc: "macd",
-  lastPoll: 0, btResult: null, stratCacheKey: "",
+  lastPoll: 0, btResult: null, stratCacheKey: "", news: null, newsCat: "all", newsLoading: false,
   mode: "beginner", qside: "LONG", riskPreset: 1, levelSide: null,
   symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false, symCat: "all", symSort: "vol",
 };
@@ -124,7 +124,9 @@ async function init() {
     await loadAnalysis();
   } catch (e) { toast("行情加载失败：" + e.message, "error"); }
   connectWS();
+  loadNews().catch(() => {});
   setInterval(tickClock, 1000);
+  setInterval(() => loadNews().catch(() => {}), 60000);
   setInterval(() => {
     if (document.visibilityState !== "visible") return;
     if (Date.now() - S.lastAnalysisAt > 25000) scheduleAnalysisReload(0);
@@ -1037,6 +1039,73 @@ function renderAlerts(alerts) {
   }
 }
 
+async function loadNews() {
+  if (S.newsLoading) return;
+  S.newsLoading = true;
+  try {
+    const data = await api("/api/news?limit=60");
+    S.news = data;
+    renderNews(data);
+  } catch (e) {
+    const status = $("newsStatus");
+    if (status) status.textContent = "获取失败";
+    const box = $("newsList");
+    if (box) box.innerHTML = `<div class="news-empty">资讯加载失败：${escapeHtml(e.message)}</div>`;
+  } finally {
+    S.newsLoading = false;
+  }
+}
+
+function renderNews(data) {
+  const items = data?.items || [];
+  const cat = S.newsCat || "all";
+  const filtered = items.filter((item) => {
+    if (cat === "all") return true;
+    if (cat === "crypto_media") return item.category === "crypto_media" || item.category === "market";
+    return item.category === cat || (item.tags || []).includes(cat);
+  });
+  const status = $("newsStatus");
+  if (status) {
+    const when = data?.last_refresh ? fmtHM(data.last_refresh) : "加载中";
+    status.textContent = `${filtered.length} 条 · ${when}`;
+    status.title = data?.last_error || "";
+  }
+  const hint = $("newsHint");
+  if (hint) {
+    hint.textContent = data?.last_error
+      ? `部分源异常：${data.last_error.slice(0, 120)}`
+      : "Cointelegraph · Decrypt · SEC · Fed · Ethereum Foundation · Blockworks · The Block";
+  }
+  const box = $("newsList");
+  if (!box) return;
+  if (!filtered.length) {
+    box.innerHTML = `<div class="news-empty">暂无匹配资讯</div>`;
+    return;
+  }
+  box.innerHTML = filtered.slice(0, 30).map((item) => {
+    const impact = Number(item.impact || 0);
+    const impactText = impact >= 4 ? "高影响" : impact >= 3 ? "中影响" : "低影响";
+    const high = impact >= 4 ? " high" : "";
+    const senti = Number(item.sentiment || 0);
+    const sentiClass = senti > 0.05 ? " positive" : senti < -0.05 ? " negative" : "";
+    const sentiText = senti > 0.05 ? `情绪 +${senti.toFixed(2)}` : senti < -0.05 ? `情绪 ${senti.toFixed(2)}` : "情绪中性";
+    const tags = (item.tags || []).slice(0, 3).map((t) => `<span class="news-tag">${escapeHtml(t)}</span>`).join("");
+    return `<article class="news-item${high}">
+      <div class="news-top">
+        <span class="news-source">${escapeHtml(item.source || "未知来源")}</span>
+        <span class="news-impact${high}">${impactText}</span>
+      </div>
+      <a class="news-title" href="${escapeHtml(item.url || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || "")}</a>
+      <div class="news-summary">${escapeHtml((item.summary || "").slice(0, 180))}</div>
+      <div class="news-meta">
+        <span>${fmtHM(item.published_at)}</span>
+        <span class="news-sentiment${sentiClass}">${sentiText}</span>
+        ${tags}
+      </div>
+    </article>`;
+  }).join("");
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
@@ -1257,6 +1326,23 @@ async function runBacktest() {
   }
 }
 
+function openResearchModal(id) {
+  const modal = $(id);
+  if (!modal) return;
+  modal.classList.add("open");
+  if (id === "backtestModal" && S.eqChart) {
+    setTimeout(() => S.eqChart && S.eqChart.resize(), 120);
+  }
+  if (id === "validationModal" && typeof loadHistoryStatus === "function") {
+    loadHistoryStatus();
+  }
+}
+
+function closeResearchModal(id) {
+  const modal = $(id);
+  if (modal) modal.classList.remove("open");
+}
+
 async function simpleTest() {
   if (!S.cfg) { toast("配置还在加载，稍等一下", "error"); return; }
   $("btInterval").value = "1h";
@@ -1269,8 +1355,7 @@ async function simpleTest() {
   $("btRr").value = S.cfg.risk.tp_rr;
   $("btTrail").value = S.cfg.risk.trailing_atr_mult;
   await runBacktest();
-  const panel = document.querySelector(".backtest-panel");
-  if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (S.eqChart) S.eqChart.resize();
 }
 
 function renderBacktest(r) {
@@ -1745,6 +1830,38 @@ function bindEvents() {
     toast("已全部标记为已读", "ok");
   });
 
+  document.querySelectorAll("#newsFilters button").forEach((b) => {
+    b.addEventListener("click", () => {
+      S.newsCat = b.dataset.newsCat || "all";
+      document.querySelectorAll("#newsFilters button").forEach((x) => x.classList.toggle("active", x === b));
+      renderNews(S.news || {});
+    });
+  });
+  $("btnNewsRefresh").addEventListener("click", async () => {
+    const btn = $("btnNewsRefresh");
+    btn.disabled = true;
+    btn.textContent = "刷新中…";
+    try {
+      await api("/api/news/refresh", { method: "POST", body: {} });
+      await loadNews();
+      toast("资讯已刷新", "ok");
+    } catch (e) {
+      toast("资讯刷新失败：" + e.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "刷新";
+    }
+  });
+
+  $("btnOpenBacktest").addEventListener("click", () => openResearchModal("backtestModal"));
+  $("btnOpenValidation").addEventListener("click", () => openResearchModal("validationModal"));
+  $("btnCloseBacktest").addEventListener("click", () => closeResearchModal("backtestModal"));
+  $("btnCloseValidation").addEventListener("click", () => closeResearchModal("validationModal"));
+  ["backtestModal", "validationModal"].forEach((id) => {
+    $(id).addEventListener("click", (e) => {
+      if (e.target === $(id)) closeResearchModal(id);
+    });
+  });
   $("btnBacktest").addEventListener("click", runBacktest);
   $("btnOptimize").addEventListener("click", runOptimize);
   $("btnSimpleTest").addEventListener("click", simpleTest);
@@ -1820,6 +1937,8 @@ function bindEvents() {
       $("welcomeModal").classList.remove("open");
       $("glossaryModal").classList.remove("open");
       $("symbolModal").classList.remove("open");
+      $("backtestModal").classList.remove("open");
+      $("validationModal").classList.remove("open");
     }
   });
 }

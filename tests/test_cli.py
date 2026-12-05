@@ -42,6 +42,9 @@ def test_select():
         "items[1].x": 2,
     }
     assert _apply_select(data, "data.signal.side") == {"data.signal.side": "LONG"}
+    assert _apply_select({"items": [{"source": "A"}, {"source": "B"}]}, "items.source") == {
+        "items.source": ["A", "B"],
+    }
     print("select OK")
 
 

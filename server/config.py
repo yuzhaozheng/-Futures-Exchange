@@ -81,6 +81,11 @@ DEFAULTS: dict[str, Any] = {
         "signal_alert": True,
         "sound": True,
     },
+    "news": {
+        "enabled": True,
+        "refresh_sec": 300,
+        "max_items": 120,
+    },
     # 通知：Server酱微信推送 + SMTP 邮件推荐变动通知
     "notify": {
         "enabled": False,
@@ -197,6 +202,11 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     alerts["rsi_lower"] = _num(alerts.get("rsi_lower"), 1.0, 50.0, 25.0)
     alerts["signal_alert"] = bool(alerts.get("signal_alert", True))
     alerts["sound"] = bool(alerts.get("sound", True))
+
+    news = cfg["news"]
+    news["enabled"] = bool(news.get("enabled", True))
+    news["refresh_sec"] = int(_num(news.get("refresh_sec"), 60, 3600, 300))
+    news["max_items"] = int(_num(news.get("max_items"), 20, 500, 120))
 
     nt = cfg["notify"]
     nt["enabled"] = bool(nt.get("enabled", False))

@@ -210,6 +210,36 @@ QQ 邮箱示例：
 
 邮件授权码只保存在本机 `data/config.json`，接口返回和设置页都会脱敏。建议先点「发送测试邮件」，确认收件箱能收到后再保持启用。
 
+## 8.2 资讯雷达
+
+右侧「资讯雷达」面板聚合公开新闻源：
+
+- Cointelegraph
+- Decrypt
+- Blockworks
+- The Block
+- SEC
+- Federal Reserve
+- Ethereum Foundation
+
+每条资讯包含来源、时间、分类、影响等级、情绪和标签（ETH / BTC / 监管 / 宏观 / 安全 / 风险）。资讯每 5 分钟刷新，也可以点面板里的「刷新」。
+
+相关接口：
+
+```text
+GET  /api/news
+GET  /api/news/status
+POST /api/news/refresh
+```
+
+命令行：
+
+```powershell
+fxe news list --limit 20 --json
+fxe news status --json
+fxe news refresh --json
+```
+
 ## 9. 主要配置
 
 配置文件：`data/config.json`（首次启动自动生成，改坏了删掉即可恢复默认）。
@@ -234,6 +264,9 @@ QQ 邮箱示例：
 | `alerts.rsi_upper/lower` | `75/25` | RSI 告警 |
 | `live.enabled` | `false` | 实盘总开关 |
 | `live.max_contracts` | `10` | 单笔最大张数 |
+| `news.enabled` | `true` | 是否启用资讯雷达 |
+| `news.refresh_sec` | `300` | 资讯刷新间隔（秒） |
+| `news.max_items` | `120` | 内存中保留的最大资讯数 |
 | `notify.email.enabled` | `false` | 是否发送推荐变动邮件 |
 | `notify.email.smtp_host` | `smtp.qq.com` | SMTP 服务器 |
 | `notify.email.smtp_port` | `465` | SMTP 端口 |
@@ -261,6 +294,9 @@ QQ 邮箱示例：
 | GET | `/api/notify/status` | Server酱 / 邮件通知状态 |
 | POST | `/api/notify/test` | 发送 Server酱测试 |
 | POST | `/api/notify/email/test` | 发送邮件通知测试 |
+| GET | `/api/news` | 资讯雷达列表 |
+| GET | `/api/news/status` | 资讯源健康状态 |
+| POST | `/api/news/refresh` | 立即刷新资讯源 |
 | GET | `/api/history/status` | 本地历史缓存状态（根数、时间跨度） |
 | POST | `/api/history/sync` | 后台同步历史 K 线 |
 | POST | `/api/walkforward` | 滚动样本外验证（后台任务） |
@@ -287,6 +323,7 @@ jiaoyi/
 │  ├─ paper.py         SQLite 模拟账本、风控、告警
 │  ├─ live.py          Gate 实盘下单（默认关闭）
 │  ├─ notify.py        Server酱 / SMTP 邮件通知
+│  ├─ news.py          RSS/官方新闻聚合与资讯评分
 │  ├─ cli.py           模型友好的命令行入口
 │  ├─ __main__.py      python -m server 入口
 │  └─ engine.py        1 秒循环、收盘评估、自动模拟交易

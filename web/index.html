@@ -241,124 +241,179 @@
       <div id="alertList" class="alerts"><div class="empty">暂无告警</div></div>
       <div class="hint" id="alertRuleHint">价格/RSI 告警可在「设置」中配置</div>
     </section>
+
+    <section class="panel news-panel">
+      <div class="panel-head">
+        <span>资讯雷达</span>
+        <span class="row-actions tight">
+          <span class="muted small" id="newsStatus">加载中</span>
+          <button class="btn ghost tiny" id="btnNewsRefresh">刷新</button>
+        </span>
+      </div>
+      <div class="news-filter" id="newsFilters">
+        <button data-news-cat="all" class="active">全部</button>
+        <button data-news-cat="ETH">ETH</button>
+        <button data-news-cat="监管">监管</button>
+        <button data-news-cat="宏观">宏观</button>
+        <button data-news-cat="crypto_media">媒体</button>
+      </div>
+      <div id="newsList" class="news-list"><div class="empty">正在加载资讯…</div></div>
+      <div class="hint" id="newsHint">Cointelegraph · Decrypt · SEC · Fed · Ethereum Foundation · Blockworks · The Block</div>
+    </section>
   </aside>
 </main>
 
-<section class="panel backtest-panel">
+<section class="panel research-launcher">
   <div class="panel-head">
-    <span>策略回测 · 参数寻优</span>
-    <span class="muted small">Gate 历史 K 线 · 含手续费与滑点 · 下一根开盘成交（防未来函数）</span>
+    <span>研究工具</span>
+    <span class="muted small">回测和验证已收进弹框，主界面更简洁</span>
   </div>
-  <div class="bt-simple beginner-only">
-    <div class="bt-simple-text">
-      <b>这套策略历史上赚钱吗？</b>
-      <span>用最近 800 根 1 小时 K 线快速测一遍，几十毫秒出结果。</span>
-    </div>
-    <button class="btn primary" id="btnSimpleTest">开始测试</button>
+  <div class="research-actions">
+    <button class="research-entry" id="btnOpenBacktest">
+      <span class="re-icon">回</span>
+      <span class="re-copy"><b>策略回测 · 参数寻优</b><small>历史收益、回撤、胜率、交易明细</small></span>
+      <span class="re-arrow">打开</span>
+    </button>
+    <button class="research-entry" id="btnOpenValidation">
+      <span class="re-icon">验</span>
+      <span class="re-copy"><b>策略验证 · 稳健性检验</b><small>滚动样本外、蒙特卡洛、参数敏感性</small></span>
+      <span class="re-arrow">打开</span>
+    </button>
   </div>
-  <div class="pro-only">
-  <div class="form-grid">
-    <label>周期<select id="btInterval" class="select"></select></label>
-    <label>K线数量<input id="btLimit" type="number" min="120" max="1500" value="800" /></label>
-    <label>策略<select id="btStrategy" class="select"></select></label>
-    <label>初始资金<input id="btEquity" type="number" min="100" value="10000" /></label>
-    <label>信号阈值<input id="btThreshold" type="number" min="5" max="95" value="38" /></label>
-    <label>单笔风险 %<input id="btRisk" type="number" step="0.1" min="0.1" value="1" /></label>
-    <label>ATR 止损倍数<input id="btStop" type="number" step="0.1" min="0.3" value="2" /></label>
-    <label>盈亏比<input id="btRr" type="number" step="0.1" min="0.3" value="2" /></label>
-    <label>移动止损 ATR<input id="btTrail" type="number" step="0.5" min="0" value="0" /></label>
-    <label>寻优目标<select id="btObjective" class="select">
-      <option value="calmar">Calmar（收益/回撤）</option>
-      <option value="return">总收益率</option>
-      <option value="profit_factor">盈亏比</option>
-      <option value="sharpe">夏普</option>
-    </select></label>
-    <div class="form-buttons">
-      <button class="btn primary" id="btnBacktest">运行回测</button>
-      <button class="btn ghost" id="btnOptimize">参数寻优</button>
-    </div>
-  </div>
-  </div>
-  <div class="bt-simple-verdict beginner-only" id="btSimpleVerdict">
-    还不知道？点上面的「开始测试」，用历史数据模拟一遍，再决定要不要用这套策略。
-  </div>
-  <div class="bt-metrics" id="btMetrics"></div>
-  <div class="bt-body">
-    <div id="equityChart" class="eq-chart" role="img" aria-label="回测权益曲线与回撤"></div>
-    <div class="bt-table-wrap" id="btTable"></div>
-  </div>
-  <div class="hint" id="btNote">先选好周期与策略，点击「运行回测」。寻优为小网格搜索，结果需用不同时间段复核。</div>
 </section>
 
-<section class="panel validation-panel">
-  <div class="panel-head">
-    <span>验证 · 这套策略真的可靠吗？</span>
-    <span class="muted small">滚动样本外 + 蒙特卡洛 + 参数敏感性 · 回答"收益是策略还是运气"</span>
-  </div>
-
-  <div class="val-block">
-    <div class="val-title"><b>1. 准备历史数据</b><span class="muted small">Gate 最多保留约 10000 根；1h≈14 个月，5m≈35 天</span></div>
-    <div class="val-controls">
-      <label>周期<select id="valInterval" class="select"></select></label>
-      <label>目标根数<input id="valTarget" type="number" min="200" max="10000" value="8760" /></label>
-      <button class="btn ghost" id="btnSyncHistory">同步历史</button>
-      <span class="val-status" id="histStatus">未检查</span>
+<div class="modal research-modal" id="backtestModal">
+  <div class="modal-card research-card">
+    <div class="modal-head">
+      <span>策略回测 · 参数寻优</span>
+      <span class="row-actions tight">
+        <span class="muted small">Gate 历史 K 线 · 含手续费与滑点 · 下一根开盘成交</span>
+        <button class="btn ghost tiny" id="btnCloseBacktest">关闭</button>
+      </span>
     </div>
-    <div class="val-progress"><i id="histProgress"></i></div>
-    <p class="hint" id="histNote">验证主推 1h / 4h；5m 数据太短，长周期样本外无意义。</p>
-  </div>
-
-  <div class="val-block">
-    <div class="val-title"><b>2. 滚动样本外</b><span class="muted small">每段只在训练窗口寻优，冻结参数到未见过的测试段</span></div>
-    <div class="val-controls">
-      <label>策略<select id="valStrategy" class="select">
-        <option value="composite">综合策略（五票加权）</option>
-        <option value="gated">门控策略（4x 高周期 + 状态机）</option>
-      </select></label>
-      <label>模式<select id="valMode" class="select">
-        <option value="fixed">固定参数（推荐）</option>
-        <option value="optimize">逐段寻优</option>
-      </select></label>
-      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="valMulti" checked /> 多窗口聚合</label>
-      <label>训练根数<input id="valTrain" type="number" min="600" value="4000" /></label>
-      <label>测试根数<input id="valTest" type="number" min="200" value="800" /></label>
-      <label>步进根数<input id="valStep" type="number" min="100" value="800" /></label>
-      <button class="btn primary" id="btnWalkForward">开始验证</button>
+    <div class="modal-body research-body">
+      <div class="backtest-panel">
+        <div class="bt-simple beginner-only">
+          <div class="bt-simple-text">
+            <b>这套策略历史上赚钱吗？</b>
+            <span>用最近 800 根 1 小时 K 线快速测一遍，几十毫秒出结果。</span>
+          </div>
+          <button class="btn primary" id="btnSimpleTest">开始测试</button>
+        </div>
+        <div class="pro-only">
+          <div class="form-grid">
+            <label>周期<select id="btInterval" class="select"></select></label>
+            <label>K线数量<input id="btLimit" type="number" min="120" max="1500" value="800" /></label>
+            <label>策略<select id="btStrategy" class="select"></select></label>
+            <label>初始资金<input id="btEquity" type="number" min="100" value="10000" /></label>
+            <label>信号阈值<input id="btThreshold" type="number" min="5" max="95" value="38" /></label>
+            <label>单笔风险 %<input id="btRisk" type="number" step="0.1" min="0.1" value="1" /></label>
+            <label>ATR 止损倍数<input id="btStop" type="number" step="0.1" min="0.3" value="2" /></label>
+            <label>盈亏比<input id="btRr" type="number" step="0.1" min="0.3" value="2" /></label>
+            <label>移动止损 ATR<input id="btTrail" type="number" step="0.5" min="0" value="0" /></label>
+            <label>寻优目标<select id="btObjective" class="select">
+              <option value="calmar">Calmar（收益/回撤）</option>
+              <option value="return">总收益率</option>
+              <option value="profit_factor">盈亏比</option>
+              <option value="sharpe">夏普</option>
+            </select></label>
+            <div class="form-buttons">
+              <button class="btn primary" id="btnBacktest">运行回测</button>
+              <button class="btn ghost" id="btnOptimize">参数寻优</button>
+            </div>
+          </div>
+        </div>
+        <div class="bt-simple-verdict beginner-only" id="btSimpleVerdict">
+          还不知道？点上面的「开始测试」，用历史数据模拟一遍，再决定要不要用这套策略。
+        </div>
+        <div class="bt-metrics" id="btMetrics"></div>
+        <div class="bt-body">
+          <div id="equityChart" class="eq-chart" role="img" aria-label="回测权益曲线与回撤"></div>
+          <div class="bt-table-wrap" id="btTable"></div>
+        </div>
+        <div class="hint" id="btNote">先选好周期与策略，点击「运行回测」。寻优为小网格搜索，结果需用不同时间段复核。</div>
+      </div>
     </div>
-    <div class="val-progress"><i id="wfProgress"></i></div>
-    <div class="val-verdict" id="wfVerdict"></div>
-    <div class="val-table-wrap" id="wfTable"></div>
   </div>
+</div>
 
-  <div class="val-block">
-    <div class="val-title"><b>3. 蒙特卡洛</b><span class="muted small">bootstrap 抽样交易 / 扰动 K 线，看收益是不是靠少数交易或特定路径</span></div>
-    <div class="val-controls">
-      <label>模拟次数<input id="mcRuns" type="number" min="20" max="1000" value="200" /></label>
-      <label>方式<select id="mcMode" class="select">
-        <option value="bootstrap">交易抽样（快）</option>
-        <option value="candles">K 线扰动（慢）</option>
-      </select></label>
-      <button class="btn ghost" id="btnMonteCarlo">运行模拟</button>
-      <span class="val-status" id="mcStatus"></span>
+<div class="modal research-modal" id="validationModal">
+  <div class="modal-card research-card wide">
+    <div class="modal-head">
+      <span>验证 · 这套策略真的可靠吗？</span>
+      <span class="row-actions tight">
+        <span class="muted small">滚动样本外 + 蒙特卡洛 + 参数敏感性</span>
+        <button class="btn ghost tiny" id="btnCloseValidation">关闭</button>
+      </span>
     </div>
-    <div class="val-progress"><i id="mcProgress"></i></div>
-    <div id="mcResult" class="val-result"></div>
-  </div>
+    <div class="modal-body research-body">
+      <div class="validation-panel">
+        <div class="val-block">
+          <div class="val-title"><b>1. 准备历史数据</b><span class="muted small">Gate 最多保留约 10000 根；1h≈14 个月，5m≈35 天</span></div>
+          <div class="val-controls">
+            <label>周期<select id="valInterval" class="select"></select></label>
+            <label>目标根数<input id="valTarget" type="number" min="200" max="10000" value="8760" /></label>
+            <button class="btn ghost" id="btnSyncHistory">同步历史</button>
+            <span class="val-status" id="histStatus">未检查</span>
+          </div>
+          <div class="val-progress"><i id="histProgress"></i></div>
+          <p class="hint" id="histNote">验证主推 1h / 4h；5m 数据太短，长周期样本外无意义。</p>
+        </div>
 
-  <div class="val-block">
-    <div class="val-title"><b>4. 参数敏感性</b><span class="muted small">最优点是平台还是尖峰？尖峰通常意味着过拟合</span></div>
-    <div class="val-controls">
-      <label>参数<select id="sensParam" class="select">
-        <option value="threshold">信号阈值</option>
-        <option value="stop_atr_mult">ATR 止损</option>
-        <option value="tp_rr">盈亏比</option>
-      </select></label>
-      <button class="btn ghost" id="btnSensitivity">扫描</button>
-      <span class="val-status" id="sensStatus"></span>
+        <div class="val-block">
+          <div class="val-title"><b>2. 滚动样本外</b><span class="muted small">每段只在训练窗口寻优，冻结参数到未见过的测试段</span></div>
+          <div class="val-controls">
+            <label>策略<select id="valStrategy" class="select">
+              <option value="composite">综合策略（五票加权）</option>
+              <option value="gated">门控策略（4x 高周期 + 状态机）</option>
+            </select></label>
+            <label>模式<select id="valMode" class="select">
+              <option value="fixed">固定参数（推荐）</option>
+              <option value="optimize">逐段寻优</option>
+            </select></label>
+            <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="valMulti" checked /> 多窗口聚合</label>
+            <label>训练根数<input id="valTrain" type="number" min="600" value="4000" /></label>
+            <label>测试根数<input id="valTest" type="number" min="200" value="800" /></label>
+            <label>步进根数<input id="valStep" type="number" min="100" value="800" /></label>
+            <button class="btn primary" id="btnWalkForward">开始验证</button>
+          </div>
+          <div class="val-progress"><i id="wfProgress"></i></div>
+          <div class="val-verdict" id="wfVerdict"></div>
+          <div class="val-table-wrap" id="wfTable"></div>
+        </div>
+
+        <div class="val-block">
+          <div class="val-title"><b>3. 蒙特卡洛</b><span class="muted small">bootstrap 抽样交易 / 扰动 K 线，看收益是不是靠少数交易或特定路径</span></div>
+          <div class="val-controls">
+            <label>模拟次数<input id="mcRuns" type="number" min="20" max="1000" value="200" /></label>
+            <label>方式<select id="mcMode" class="select">
+              <option value="bootstrap">交易抽样（快）</option>
+              <option value="candles">K 线扰动（慢）</option>
+            </select></label>
+            <button class="btn ghost" id="btnMonteCarlo">运行模拟</button>
+            <span class="val-status" id="mcStatus"></span>
+          </div>
+          <div class="val-progress"><i id="mcProgress"></i></div>
+          <div id="mcResult" class="val-result"></div>
+        </div>
+
+        <div class="val-block">
+          <div class="val-title"><b>4. 参数敏感性</b><span class="muted small">最优点是平台还是尖峰？尖峰通常意味着过拟合</span></div>
+          <div class="val-controls">
+            <label>参数<select id="sensParam" class="select">
+              <option value="threshold">信号阈值</option>
+              <option value="stop_atr_mult">ATR 止损</option>
+              <option value="tp_rr">盈亏比</option>
+            </select></label>
+            <button class="btn ghost" id="btnSensitivity">扫描</button>
+            <span class="val-status" id="sensStatus"></span>
+          </div>
+          <div id="sensResult" class="val-result"></div>
+        </div>
+      </div>
     </div>
-    <div id="sensResult" class="val-result"></div>
   </div>
-</section>
+</div>
 
 <footer class="foot">
   仅用于研究与教学，不构成任何投资建议。实盘交易请在 Gate 官方核实接口权限与风控，自行承担全部风险。

@@ -102,6 +102,10 @@ COMMANDS: list[dict[str, Any]] = [
          examples=["fxe live open --side LONG --qty 0.01 --stop 1500 --confirm-live --yes --json"]),
     _cmd("live.close", "实盘平仓（必须显式确认）", read_only=False, danger=True,
          params="--confirm-live --yes", examples=["fxe live close --confirm-live --yes --json"]),
+    _cmd("news.list", "读取资讯雷达新闻", params="--limit --category --min-impact",
+         examples=["fxe news list --limit 20 --json"]),
+    _cmd("news.status", "查看资讯源健康状态", examples=["fxe news status --json"]),
+    _cmd("news.refresh", "立即刷新资讯源", examples=["fxe news refresh --json"]),
     _cmd("logs.tail", "读取本地 app.log 尾部", params="--lines", examples=["fxe logs tail --lines 100 --json"]),
     _cmd("serve", "启动本地 FastAPI 服务", params="--host --port --reload", examples=["fxe serve"]),
 ]
@@ -176,18 +180,24 @@ def _meta(args: argparse.Namespace, started: float) -> dict[str, Any]:
 
 
 def _select_path(data: Any, path: str) -> Any:
-    cur = data
-    for token in re.findall(r"[^.\[\]]+|\[\d+\]", path):
-        try:
+    tokens = re.findall(r"[^.\[\]]+|\[\d+\]", path)
+
+    def walk(cur: Any, index: int) -> Any:
+        if index >= len(tokens):
+            return cur
+        token = tokens[index]
+        if isinstance(cur, list):
             if token.startswith("["):
-                cur = cur[int(token[1:-1])]
-            elif isinstance(cur, dict):
-                cur = cur[token]
-            else:
-                cur = getattr(cur, token)
-        except (KeyError, IndexError, TypeError, AttributeError):
-            return None
-    return cur
+                try:
+                    return walk(cur[int(token[1:-1])], index + 1)
+                except IndexError:
+                    return None
+            return [walk(item, index) for item in cur]
+        if isinstance(cur, dict):
+            return walk(cur.get(token), index + 1)
+        return None
+
+    return walk(data, 0)
 
 
 def _apply_select(data: Any, select: str) -> Any:
@@ -580,6 +590,20 @@ async def _cmd_live(args: argparse.Namespace) -> tuple[str, Any, str]:
     return "live.close", data, _pretty(data)
 
 
+async def _cmd_news(args: argparse.Namespace) -> tuple[str, Any, str]:
+    client = ApiClient(args)
+    if args.action == "status":
+        data = await client.request("GET", "/api/news/status")
+        return "news.status", data, _pretty(data)
+    if args.action == "refresh":
+        data = await client.request("POST", "/api/news/refresh", body={})
+        return "news.refresh", data, _pretty(data)
+    data = await client.request("GET", "/api/news", params={
+        "limit": args.limit, "category": args.category, "min_impact": args.min_impact,
+    })
+    return "news.list", data, _pretty(data)
+
+
 async def _cmd_logs(args: argparse.Namespace) -> tuple[str, Any, str]:
     lines = max(1, int(args.lines))
     if not LOG_PATH.exists():
@@ -629,6 +653,8 @@ async def _dispatch(args: argparse.Namespace) -> tuple[str, Any, str]:
         return await _cmd_notify(args)
     if group == "live":
         return await _cmd_live(args)
+    if group == "news":
+        return await _cmd_news(args)
     if group == "logs":
         return await _cmd_logs(args)
     raise CliError("UNKNOWN_COMMAND", f"未知命令：{group}", "运行 `fxe commands`", 2)
@@ -819,6 +845,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--confirm-live", action="store_true")
     p = live_sub.add_parser("close", parents=[common])
     p.add_argument("--confirm-live", action="store_true")
+
+    news = sub.add_parser("news", help="资讯雷达", parents=[common])
+    news_sub = news.add_subparsers(dest="action", required=True)
+    p = news_sub.add_parser("list", parents=[common])
+    p.add_argument("--limit", type=int, default=30)
+    p.add_argument("--category", default="")
+    p.add_argument("--min-impact", type=float, default=0.0)
+    news_sub.add_parser("status", parents=[common])
+    news_sub.add_parser("refresh", parents=[common])
 
     p = sub.add_parser("logs", help="日志", parents=[common])
     logs_sub = p.add_subparsers(dest="action", required=True)

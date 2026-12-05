@@ -541,6 +541,60 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .alert .msg { flex: 1; color: var(--text-2); }
 .alert time { color: var(--muted); font-size: 11px; font-family: var(--mono); white-space: nowrap; }
 
+/* 资讯雷达 */
+.news-panel { overflow: hidden; }
+.news-filter { display: flex; gap: 4px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.news-filter button {
+  border: 1px solid transparent; background: transparent; color: var(--muted);
+  border-radius: 999px; padding: 4px 8px; font-size: 10.5px; cursor: pointer;
+}
+.news-filter button:hover { color: var(--text); background: rgba(50,38,26,.45); }
+.news-filter button.active { color: var(--accent); border-color: rgba(200,135,63,.35); background: rgba(200,135,63,.1); }
+.news-list { max-height: 360px; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.news-item {
+  padding: 8px 9px; border-radius: 8px; border: 1px solid var(--line);
+  background: rgba(24,17,10,.62); line-height: 1.45;
+}
+.news-item.high { border-color: rgba(224,97,79,.36); background: rgba(72,25,20,.18); }
+.news-top { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.news-source { color: var(--accent); font-size: 10.5px; font-weight: 650; }
+.news-impact { margin-left: auto; font-size: 10px; color: var(--muted); font-family: var(--mono); }
+.news-impact.high { color: var(--down); }
+.news-title { display: block; color: var(--text); font-size: 12px; font-weight: 600; line-height: 1.45; text-decoration: none; }
+.news-title:hover { color: var(--accent); }
+.news-summary { margin-top: 4px; color: var(--text-2); font-size: 10.8px; line-height: 1.5; }
+.news-meta { display: flex; align-items: center; gap: 7px; margin-top: 5px; color: var(--muted); font-size: 10px; font-family: var(--mono); }
+.news-tag { padding: 1px 5px; border-radius: 999px; background: rgba(200,135,63,.09); color: var(--accent); font-size: 9.5px; }
+.news-sentiment.positive { color: var(--up); }
+.news-sentiment.negative { color: var(--down); }
+.news-empty { padding: 18px 10px; text-align: center; color: var(--muted); font-size: 11.5px; }
+
+/* ============================== 研究工具入口 ============================== */
+.research-launcher { margin: 0 12px 16px; }
+.research-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px 14px; }
+.research-entry {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: rgba(24,17,10,.62); color: var(--text); text-align: left; cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+}
+.research-entry:hover { border-color: rgba(200,135,63,.45); background: rgba(48,34,22,.55); transform: translateY(-1px); }
+.re-icon {
+  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 9px;
+  display: grid; place-items: center; color: var(--accent);
+  background: var(--accent-dim); border: 1px solid rgba(200,135,63,.28);
+  font-size: 13px; font-weight: 700;
+}
+.re-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.re-copy b { font-size: 12.5px; }
+.re-copy small { color: var(--muted); font-size: 10.5px; }
+.re-arrow { margin-left: auto; color: var(--accent); font-size: 11px; white-space: nowrap; }
+.research-card { width: min(1180px, 96vw); }
+.research-card.wide { width: min(1280px, 96vw); }
+.research-body { padding: 0; }
+.research-body .backtest-panel, .research-body .validation-panel { margin: 0; }
+.research-modal .bt-body { min-height: 360px; }
+
 /* ============================== 回测 ============================== */
 .backtest-panel { margin: 0 12px 16px; }
 .form-grid {
@@ -669,6 +723,7 @@ body.mode-beginner .sidebar .quick-panel { order: 2; }
 body.mode-beginner .sidebar .account-panel { order: 3; }
 body.mode-beginner .sidebar .strategy-panel { order: 4; }
 body.mode-beginner .sidebar .alerts-panel { order: 5; }
+body.mode-beginner .sidebar .news-panel { order: 6; }
 
 /* 新手模式：策略只显示一行，点击展开依据 */
 body.mode-beginner .strategy-list .strat { cursor: pointer; }
@@ -856,6 +911,7 @@ body.mode-beginner .strategy-list .strat-head { padding-right: 4px; }
   .welcome-steps, .welcome-foot { padding-left: 18px; padding-right: 18px; }
   .bt-simple { flex-direction: column; align-items: stretch; }
   .bt-simple .btn { margin-left: 0; }
+  .research-actions { grid-template-columns: 1fr; }
 }
 
 .toasts { position: fixed; top: 78px; right: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; max-width: 340px; }

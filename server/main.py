@@ -22,6 +22,7 @@ from .gate import GateClient, GateError
 from .history import HistoryStore
 from .live import LiveBroker, LiveError
 from .market import INTERVAL_SEC, INTERVALS, MarketFeed
+from .news import NewsFeed
 from .notify import Notifier
 from .paper import PaperBroker, PaperError
 from .validation import monte_carlo, sensitivity, walk_forward, walk_forward_fixed, walk_forward_multi
@@ -49,6 +50,7 @@ live = LiveBroker(_initial_cfg, client)
 notifier = Notifier(config, paper, market)
 engine = Engine(config, market, paper, live, notifier)
 history = HistoryStore(client)
+news = NewsFeed(config)
 
 _backtest_lock = asyncio.Lock()
 _optimize_lock = asyncio.Lock()
@@ -122,6 +124,7 @@ async def lifespan(app: FastAPI):
     await live.refresh_contract()
     await engine.start()
     await notifier.start()
+    await news.start()
     try:
         await engine.force_evaluate()
     except Exception:  # noqa: BLE001
@@ -129,6 +132,7 @@ async def lifespan(app: FastAPI):
     yield
     log.info("关闭中…")
     await notifier.stop()
+    await news.stop()
     await engine.stop()
     await market.stop()
     await client.close()
@@ -541,6 +545,28 @@ async def api_notify_test() -> dict[str, Any]:
 @app.post("/api/notify/email/test")
 async def api_notify_email_test() -> dict[str, Any]:
     return await notifier.send_email_test()
+
+
+# ---------------- 资讯雷达 ----------------
+@app.get("/api/news")
+async def api_news(limit: int = 50, category: str = "", min_impact: float = 0.0) -> dict[str, Any]:
+    return news.snapshot(limit=limit, category=category, min_impact=min_impact)
+
+
+@app.get("/api/news/status")
+async def api_news_status() -> dict[str, Any]:
+    snap = news.snapshot(limit=1)
+    return {
+        "count": snap["count"],
+        "last_refresh": snap["last_refresh"],
+        "last_error": snap["last_error"],
+        "sources": snap["sources"],
+    }
+
+
+@app.post("/api/news/refresh")
+async def api_news_refresh() -> dict[str, Any]:
+    return await news.refresh()
 
 
 # ---------------- Phase 2：历史数据与验证 ----------------
