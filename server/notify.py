@@ -24,6 +24,10 @@ log = logging.getLogger("notify")
 LEVELS = {"info": 1, "signal": 2, "warn": 3, "risk": 4}
 TITLES = {"risk": "风险提醒", "warn": "到价提醒", "signal": "策略信号", "info": "策略提示"}
 SIDES = {"LONG": "做多", "SHORT": "做空", "FLAT": "观望"}
+INTERVAL_SECONDS = {
+    "1M": 60, "5M": 300, "15M": 900, "30M": 1800,
+    "1H": 3600, "4H": 14400, "8H": 28800, "1D": 86400,
+}
 API = "https://sctapi.ftqq.com/{key}.send"
 
 
@@ -161,6 +165,16 @@ class Notifier:
             and str(cfg.get("to") or "").strip()
         )
 
+    @staticmethod
+    def _fmt_timestamp(value: Any) -> str:
+        try:
+            ts = float(value or 0)
+        except (TypeError, ValueError):
+            return "未知"
+        if ts <= 0:
+            return "未知"
+        return time.strftime("%Y-%m-%d %H:%M:%S %z", time.localtime(ts))
+
     def _recommendation_text(self, event: dict[str, Any]) -> tuple[str, str]:
         sig = event.get("signal") or {}
         prev_side = str(event.get("prev_side") or "FLAT")
@@ -175,22 +189,38 @@ class Notifier:
         regime = sig.get("regime") or {}
         trend = regime.get("trend") or "未知"
         volatility = regime.get("volatility") or "未知"
-        now = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
-        bar_time = int(sig.get("time") or 0)
-        bar_text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(bar_time)) if bar_time else "未知"
+
+        bar_open = int(sig.get("bar_time") or sig.get("time") or 0)
+        bar_close = int(sig.get("bar_close_time") or 0)
+        if bar_open and not bar_close:
+            bar_close = bar_open + INTERVAL_SECONDS.get(interval, 0)
+        evaluated_at = float(sig.get("evaluated_at") or 0)
+        now = self._fmt_timestamp(time.time())
+
+        score_line = f"综合评分：{score:+.1f}（阈值 ±{threshold:.0f}）"
+        try:
+            prev_score = float(event["prev_score"]) if event.get("prev_score") is not None else None
+        except (TypeError, ValueError):
+            prev_score = None
+        if prev_score is not None:
+            score_line = f"综合评分：{prev_score:+.1f} → {score:+.1f}（阈值 ±{threshold:.0f}）"
 
         lines = [
-            "策略推荐发生变动",
+            "策略推荐方向发生变动",
             "",
             f"交易对：{symbol}",
             f"周期：{interval}",
             f"方向：{old_text} → {new_text}",
-            f"综合评分：{score:+.1f}（阈值 ±{threshold:.0f}）",
-            f"触发价格：{price:,.2f}",
+            score_line,
+            f"K 线区间：{self._fmt_timestamp(bar_open)} → {self._fmt_timestamp(bar_close)}",
+            f"K 线收盘价（信号价）：{price:,.2f}",
             f"市场状态：{trend} / {volatility}",
-            f"K 线时间：{bar_text}",
-            f"通知时间：{now}",
+            f"信号生成：{self._fmt_timestamp(evaluated_at)}",
+            f"邮件生成：{now}",
         ]
+        if evaluated_at and bar_close:
+            lines.append(f"收盘后计算：{max(0.0, evaluated_at - bar_close):.1f} 秒")
+
         strategies = sig.get("strategies") or []
         if strategies:
             lines.extend(["", "子策略评分："])
@@ -198,7 +228,11 @@ class Notifier:
                 if not s.get("enabled", True):
                     continue
                 lines.append(f"- {s.get('label') or s.get('key', '策略')}：{float(s.get('score') or 0):+.1f}")
-        lines.extend(["", "这是策略台自动发送的推荐变动提醒，不构成投资建议。"])
+        lines.extend([
+            "",
+            "说明：信号只使用已收盘 K 线；从收盘、行情最终数据刷新到 SMTP 送达通常会有数秒延迟。",
+            "这是策略台自动发送的推荐变动提醒，不构成投资建议。",
+        ])
         subject = f"[{symbol}] 推荐变动：{old_text} → {new_text}"
         return subject[:120], "\n".join(lines)
 
@@ -209,7 +243,11 @@ class Notifier:
         cfg = self.config.data()["notify"]["email"]
         if not cfg.get("enabled") or not self._email_ready(cfg):
             return
-        event = {"signal": copy.deepcopy(sig), "prev_side": prev.get("side") or "FLAT"}
+        event = {
+            "signal": copy.deepcopy(sig),
+            "prev_side": prev.get("side") or "FLAT",
+            "prev_score": prev.get("score"),
+        }
         try:
             self._email_queue.put_nowait(event)
         except asyncio.QueueFull:
@@ -226,7 +264,8 @@ class Notifier:
             self.email_last_ok = time.time()
             self.email_last_latency_ms = ms
             self.email_last_error = ""
-            log.info("推荐变动邮件已发送: %s", subject)
+            delay = float((event.get("signal") or {}).get("evaluation_delay") or 0)
+            log.info("推荐变动邮件已发送: %s（收盘后 %.1f 秒）", subject, delay)
         except Exception as exc:  # noqa: BLE001
             self.email_last_error = str(exc)[:300]
             log.warning("推荐变动邮件发送失败: %s", exc)

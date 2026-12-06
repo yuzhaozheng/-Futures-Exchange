@@ -54,9 +54,9 @@ def test_flip_requires_extra_score():
 
 
 def test_cooldown():
-    d = R.decide(ctx(side="LONG", bars_since_entry=1, cooldown_bars=2))
+    d = R.decide(ctx(side="LONG", score=50, bars_since_entry=1, cooldown_bars=2))
     assert d.action == "HOLD"
-    d2 = R.decide(ctx(side="LONG", bars_since_entry=2, cooldown_bars=2))
+    d2 = R.decide(ctx(side="LONG", score=50, bars_since_entry=2, cooldown_bars=2))
     assert d2.action == "OPEN"
 
 

@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS alerts (
     message TEXT,
     ack INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS runtime_state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_fills_ts ON fills(ts DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(ts DESC);
 """
@@ -104,10 +108,29 @@ class PaperBroker:
             self.conn.commit()
         self.ensure_account(float(cfg["paper"]["initial_balance"]))
         self._last_equity_write = 0.0
-        self._day_key = ""
-        self._day_start_equity: Optional[float] = None
+        self._day_key = self._state_get("day_key", "")
+        raw_start = self._state_get("day_start_equity", "")
+        try:
+            self._day_start_equity: Optional[float] = float(raw_start) if raw_start else None
+        except (TypeError, ValueError):
+            self._day_start_equity = None
 
     # ---------------- 基础设施 ----------------
+    def _state_get(self, key: str, default: str = "") -> str:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT value FROM runtime_state WHERE key=?", (key,)
+            ).fetchone()
+        return str(row["value"]) if row is not None else default
+
+    def _state_set(self, key: str, value: str) -> None:
+        with self._lock, self.conn:
+            self.conn.execute(
+                "INSERT INTO runtime_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(value)),
+            )
+
     def update_cfg(self, cfg: dict[str, Any]) -> None:
         self.cfg = cfg
 
@@ -157,6 +180,18 @@ class PaperBroker:
             raise PaperError("方向必须是 LONG 或 SHORT")
         if price <= 0:
             raise PaperError("价格无效")
+        if stop is not None:
+            stop_v = float(stop)
+            if side == "LONG" and stop_v >= float(price):
+                raise PaperError("多单止损必须低于开仓价")
+            if side == "SHORT" and stop_v <= float(price):
+                raise PaperError("空单止损必须高于开仓价")
+        if take_profit is not None:
+            tp_v = float(take_profit)
+            if side == "LONG" and tp_v <= float(price):
+                raise PaperError("多单止盈必须高于开仓价")
+            if side == "SHORT" and tp_v >= float(price):
+                raise PaperError("空单止盈必须低于开仓价")
         with self._lock:
             if self.positions(True):
                 raise PaperError("已有持仓，请先平仓（本平台单仓位风控）")
@@ -360,6 +395,8 @@ class PaperBroker:
         if key != self._day_key:
             self._day_key = key
             self._day_start_equity = equity
+            self._state_set("day_key", key)
+            self._state_set("day_start_equity", str(float(equity)))
 
     def daily_loss_breached(self, equity: float) -> bool:
         self._day_roll(equity)
@@ -417,6 +454,7 @@ class PaperBroker:
             self.conn.execute("DELETE FROM equity")
             self.conn.execute("DELETE FROM signals")
             self.conn.execute("DELETE FROM alerts")
+            self.conn.execute("DELETE FROM runtime_state")
             self.conn.execute("DELETE FROM account")
             self.conn.execute(
                 "INSERT INTO account (id, initial_balance, balance, created_at, updated_at) VALUES (1,?,?,?,?)",
@@ -425,6 +463,8 @@ class PaperBroker:
             self._last_equity_write = 0
             self._day_key = ""
             self._day_start_equity = initial
+            self._state_set("day_key", "")
+            self._state_set("day_start_equity", str(float(initial)))
             return {"ok": True, "balance": initial}
 
     # ---------------- 信号与告警 ----------------

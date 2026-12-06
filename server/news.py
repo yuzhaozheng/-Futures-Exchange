@@ -295,7 +295,8 @@ class NewsFeed:
         translations = {
             i: self._translations[i] for i in wanted_ids if i in self._translations
         }
-        return {"ok": True, "target": target, "translations": translations}
+        missing = [i for i in wanted_ids if i not in self._translations]
+        return {"ok": True, "target": target, "translations": translations, "missing": missing}
 
     @staticmethod
     def _translation_input(item: dict[str, Any]) -> str:

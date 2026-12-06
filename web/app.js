@@ -23,7 +23,7 @@ const S = {
   reloadTimer: null, lastChartTick: 0, lastPrice: 0, flashTimer: null,
   overlay: { ema: true, boll: false, ema200: true }, osc: "macd",
   lastPoll: 0, btResult: null, stratCacheKey: "", news: null, newsCat: "all", newsLoading: false,
-  newsZh: {}, newsShowOriginal: false, newsTranslating: false,
+  newsZh: {}, newsShowOriginal: false, newsTranslating: false, newsTranslateError: "",
   mode: "beginner", sideTab: "action", qside: "LONG", riskPreset: 1, levelSide: null,
   symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false, symCat: "all", symSort: "vol",
 };
@@ -716,8 +716,9 @@ function renderSignal(sig, engine) {
   const regime = sig.regime || {};
   const ind = sig.indicators || {};
   const agree = sig.agreement || {};
+  const modeText = { trend: "趋势模式", range: "震荡模式", transition: "过渡期", insufficient: "预热中" }[sig.regime_mode] || "";
   const chips = [
-    `<span class="tag ${regime.tone === "range" ? "range" : ""}">${regime.trend || "--"}</span>`,
+    `<span class="tag ${regime.tone === "range" ? "range" : ""}">${regime.trend || "--"}${modeText ? " · " + modeText : ""}</span>`,
     `<span class="tag muted">${regime.volatility || "--"} · ATR ${fmt(ind.atr_pct, 2)}%</span>`,
     `<span class="tag muted">ADX ${fmt(ind.adx, 1)}</span>`,
     `<span class="tag muted">RSI ${fmt(ind.rsi, 1)}</span>`,
@@ -738,8 +739,8 @@ function renderSignal(sig, engine) {
     if (engine.paused_reason === "daily_loss") bits.push("已触发当日亏损上限，自动交易暂停。");
   }
   const top = (sig.strategies || [])
-    .filter((x) => x.enabled && Math.abs(x.score) >= 10)
-    .sort((x, y) => Math.abs(y.score * y.weight) - Math.abs(x.score * x.weight))
+    .filter((x) => x.active && Math.abs(x.score) >= 10)
+    .sort((x, y) => Math.abs(y.score * (y.effective_weight ?? y.weight)) - Math.abs(x.score * (x.effective_weight ?? x.weight)))
     .slice(0, 2);
   for (const t of top) {
     if (t.reasons && t.reasons.length) bits.push(`${t.label}：${t.reasons[0]}`);
@@ -767,14 +768,14 @@ function renderStrategies(sig) {
   box.querySelectorAll(".strat").forEach((el) => {
     const d = list.find((x) => x.key === el.dataset.key);
     if (!d) return;
-    el.classList.toggle("off", !d.enabled);
+    el.classList.toggle("off", !d.enabled || d.active === false);
     const sc = Number(d.score);
     const scoreEl = el.querySelector(".strat-score");
     scoreEl.textContent = (sc > 0 ? "+" : "") + sc.toFixed(1);
     scoreEl.className = "strat-score " + (sc > 5 ? "up" : sc < -5 ? "down" : "muted");
     const tag = el.querySelector(".strat-top .tag");
-    tag.textContent = d.side === "LONG" ? "多" : d.side === "SHORT" ? "空" : "中性";
-    tag.className = "tag " + (d.side === "LONG" ? "long" : d.side === "SHORT" ? "short" : "muted");
+    tag.textContent = d.active === false ? "休眠" : (d.side === "LONG" ? "多" : d.side === "SHORT" ? "空" : "中性");
+    tag.className = "tag " + (d.active === false ? "muted" : (d.side === "LONG" ? "long" : d.side === "SHORT" ? "short" : "muted"));
     const bar = el.querySelector(".score-bar i");
     const w = Math.min(100, Math.abs(sc)) / 2;
     bar.style.left = sc >= 0 ? "50%" : (50 - w) + "%";
@@ -783,10 +784,10 @@ function renderStrategies(sig) {
     const reasons = (d.reasons || []).slice(0, 3).map((r) => `<li>${r}</li>`).join("");
     const ul = el.querySelector(".reasons");
     if (ul.innerHTML !== reasons) ul.innerHTML = reasons || `<li>参数未就绪</li>`;
-    el.title = `${d.description} · 权重 ${(d.weight * 100).toFixed(0)}%`;
+    el.title = `${d.description} · 配置权重 ${(d.weight * 100).toFixed(0)}% · 当前有效权重 ${((d.effective_weight ?? d.weight) * 100).toFixed(0)}%`;
   });
   $("stratSummary").textContent = list.length
-    ? `${list.filter((x) => x.enabled).length} 个启用 · 权重 ${(list.filter((x) => x.enabled).reduce((s, x) => s + x.weight, 0) * 100).toFixed(0)}%`
+    ? `${list.filter((x) => x.active).length} 个当前生效 · 有效权重 ${(list.filter((x) => x.active).reduce((s, x) => s + (x.effective_weight ?? x.weight), 0) * 100).toFixed(0)}%`
     : "--";
 }
 
@@ -812,14 +813,14 @@ function plainAdvice(sig) {
   if (side === "LONG") {
     return {
       tone: "long", action: "偏看涨 · 可以考虑轻仓做多",
-      sub: `5 个信号里有 ${bull} 个看涨、${bear} 个看跌，综合评分 +${score.toFixed(0)}，已经越过 ${thr.toFixed(0)} 的门槛。`,
+      sub: `${(sig.agreement && sig.agreement.total) || 0} 个当前有效信号里有 ${bull} 个看涨、${bear} 个看跌，综合评分 +${score.toFixed(0)}。`,
       risk: `若开仓，系统建议止损 ${fmtPrice(sig.stop_loss)}、止盈 ${fmtPrice(sig.take_profit)}。当前行情：${regime}、${vol}。`,
     };
   }
   if (side === "SHORT") {
     return {
       tone: "short", action: "偏看跌 · 可以考虑轻仓做空",
-      sub: `5 个信号里有 ${bear} 个看跌、${bull} 个看涨，综合评分 ${score.toFixed(0)}，已经跌破 -${thr.toFixed(0)} 的门槛。`,
+      sub: `${(sig.agreement && sig.agreement.total) || 0} 个当前有效信号里有 ${bear} 个看跌、${bull} 个看涨，综合评分 ${score.toFixed(0)}。`,
       risk: `若开仓，系统建议止损 ${fmtPrice(sig.stop_loss)}、止盈 ${fmtPrice(sig.take_profit)}。当前行情：${regime}、${vol}。`,
     };
   }
@@ -1055,19 +1056,24 @@ function renderAlerts(alerts) {
 
 async function translateNews(items) {
   if (S.newsShowOriginal || S.newsTranslating) return;
-  const ids = (items || []).slice(0, 12)
+  const ids = (items || []).slice(0, 30)
     .map((item) => String(item.id || ""))
     .filter((id) => id && !S.newsZh[id]);
   if (!ids.length) return;
   S.newsTranslating = true;
+  S.newsTranslateError = "";
   renderNews(S.news || {});
   try {
     for (let i = 0; i < ids.length; i += 4) {
       const r = await api("/api/news/translate", { method: "POST", body: { ids: ids.slice(i, i + 4) } });
       if (r.translations) Object.assign(S.newsZh, r.translations);
+      if (r.missing?.length) S.newsTranslateError = "部分翻译失败";
       renderNews(S.news || {});
       if (S.newsShowOriginal) break;
     }
+  } catch (e) {
+    S.newsTranslateError = e.message || "翻译失败";
+    throw e;
   } finally {
     S.newsTranslating = false;
     renderNews(S.news || {});
@@ -1103,14 +1109,18 @@ function renderNews(data) {
   const status = $("newsStatus");
   if (status) {
     const when = data?.last_refresh ? fmtHM(data.last_refresh) : "加载中";
-    status.textContent = `${filtered.length} 条 · ${when}${S.newsTranslating ? " · 翻译中" : ""}`;
+    const translatedCount = filtered.filter((item) => S.newsZh[String(item.id || "")]?.title).length;
+    const translateState = S.newsTranslating ? ` · 翻译 ${translatedCount}/${Math.min(filtered.length, 30)}` : "";
+    status.textContent = `${filtered.length} 条 · ${when}${translateState}${S.newsTranslateError ? " · " + S.newsTranslateError : ""}`;
     status.title = data?.last_error || "";
   }
   const hint = $("newsHint");
   if (hint) {
-    hint.textContent = data?.last_error
-      ? `部分源异常：${data.last_error.slice(0, 120)}`
-      : "Cointelegraph · Decrypt · SEC · Fed · Ethereum Foundation · Blockworks · The Block";
+    hint.textContent = S.newsTranslateError
+      ? `翻译异常：${S.newsTranslateError}`
+      : data?.last_error
+        ? `部分源异常：${data.last_error.slice(0, 120)}`
+        : "Cointelegraph · Decrypt · SEC · Fed · Ethereum Foundation · Blockworks · The Block";
   }
   const box = $("newsList");
   if (!box) return;
@@ -1595,8 +1605,10 @@ function renderOptimize(r) {
 /* ============================== 设置弹窗 ============================== */
 const CFG_LABELS = {
   "engine.enabled": "引擎启用", "engine.auto_trade": "自动交易（模拟盘）", "engine.interval": "信号周期",
-  "engine.threshold": "信号阈值", "engine.cooldown_bars": "开仓冷却（K线）", "engine.close_on_flat": "中性信号平仓",
-  "engine.min_score_flip": "反向信号分差",
+  "engine.threshold": "信号阈值", "engine.exit_threshold": "退出迟滞阈值",
+  "engine.regime_filter": "趋势/震荡自适应权重", "engine.trend_adx": "趋势模式 ADX",
+  "engine.range_adx": "震荡模式 ADX", "engine.cooldown_bars": "开仓冷却（K线）",
+  "engine.close_on_flat": "中性信号平仓", "engine.min_score_flip": "反向信号分差",
   "risk.risk_per_trade_pct": "单笔风险 %", "risk.max_leverage": "最大杠杆", "risk.stop_atr_mult": "ATR 止损倍数",
   "risk.tp_rr": "盈亏比", "risk.trailing_atr_mult": "移动止损 ATR", "risk.fee_rate": "手续费率",
   "risk.slippage_bps": "滑点（bps）", "risk.max_daily_loss_pct": "日亏损上限 %",
@@ -1660,7 +1672,8 @@ function fieldHtml(path, value) {
 function renderSettings() {
   const cfg = S.cfg;
   if (!cfg) return;
-  const engineKeys = ["enabled", "auto_trade", "interval", "threshold", "cooldown_bars", "close_on_flat"];
+  const engineKeys = ["enabled", "auto_trade", "interval", "threshold", "exit_threshold",
+    "regime_filter", "trend_adx", "range_adx", "cooldown_bars", "min_score_flip", "close_on_flat"];
   const riskKeys = ["risk_per_trade_pct", "max_leverage", "stop_atr_mult", "tp_rr", "trailing_atr_mult",
     "fee_rate", "slippage_bps", "max_daily_loss_pct"];
   const alertKeys = ["price_upper", "price_lower", "rsi_upper", "rsi_lower", "signal_alert", "sound"];

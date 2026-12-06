@@ -132,15 +132,26 @@ def _wf_summary(segments: list[dict[str, Any]], status: str) -> dict[str, Any]:
     median = sorted_rets[len(sorted_rets) // 2]
     worst = sorted_rets[0]
 
-    # 参数稳定性：相邻段四个关键参数都相同才算一致
-    keys = ("threshold", "stop_atr_mult", "tp_rr", "trailing_atr_mult")
+    # 参数稳定性：允许落在同一参数平台内的小幅漂移，避免网格边界造成假阴性。
+    tolerances = {
+        "threshold": 5.0,
+        "stop_atr_mult": 0.5,
+        "tp_rr": 0.5,
+        "trailing_atr_mult": 1.0,
+    }
     stable_pairs = 0
     pairs = 0
     for a, b in zip(segments, segments[1:]):
         if not a["params"] or not b["params"]:
             continue
         pairs += 1
-        if all(a["params"].get(k) == b["params"].get(k) for k in keys):
+        similar = True
+        for key, tol in tolerances.items():
+            av, bv = a["params"].get(key), b["params"].get(key)
+            if av is None or bv is None or abs(float(av) - float(bv)) > tol:
+                similar = False
+                break
+        if similar:
             stable_pairs += 1
     param_stability = (stable_pairs / pairs) if pairs else 0.0
 

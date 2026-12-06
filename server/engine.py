@@ -40,13 +40,18 @@ class Engine:
         self._task: Optional[asyncio.Task] = None
         self._armed = {"price_hi": True, "price_lo": True, "rsi_hi": True, "rsi_lo": True}
         self._live_task: Optional[asyncio.Task] = None
+        self._last_protection_ts = 0.0
         self._stopping = False
 
-    def reset_symbol_state(self) -> None:
-        """切换币种后清空评估状态，避免拿旧币种的最后一根 K 线比较。"""
+    def reset_signal_state(self) -> None:
+        """清空信号比较基线，避免跨周期或跨币种误判为方向变动。"""
         self.last_bar_t = 0
         self.last_signal = None
         self.last_eval_ts = 0.0
+
+    def reset_symbol_state(self) -> None:
+        """切换币种后清空评估状态，避免拿旧币种的最后一根 K 线比较。"""
+        self.reset_signal_state()
         self.last_entry_ts = 0.0
         self.last_entry_bar_ts = 0
         self.auto_paused_reason = ""
@@ -95,7 +100,10 @@ class Engine:
         price = self.market.last_price
 
         if price > 0:
-            closed = self.paper.check_protection(price)
+            now = time.time()
+            low, high = self.market.price_range_since(self._last_protection_ts)
+            self._last_protection_ts = now
+            closed = self.paper.check_protection(price, high=high, low=low)
             if closed:
                 pnl = sum(c["pnl"] for c in closed)
                 self.paper.add_alert(
@@ -113,24 +121,49 @@ class Engine:
                 await self._evaluate(rows, cfg, interval)
 
     # ---------------- 评估 ----------------
-    async def _evaluate(self, rows: list[dict[str, Any]], cfg: dict[str, Any], interval: str) -> None:
+    async def _evaluate(self, rows: list[dict[str, Any]], cfg: dict[str, Any], interval: str,
+                       *, notify_change: bool = True) -> None:
         def work():
             ctx = st.build_context(rows, cfg)
             return st.evaluate(ctx, cfg), ctx
 
         sig, ctx = await asyncio.to_thread(work)
-        sig["bar_time"] = int(rows[-1]["t"])
+        evaluated_at = time.time()
+        bar_time = int(rows[-1]["t"])
+        bar_close_time = bar_time + INTERVAL_SEC.get(interval, 300)
+        sig["bar_time"] = bar_time
+        sig["bar_close_time"] = bar_close_time
+        sig["evaluated_at"] = evaluated_at
+        sig["evaluation_delay"] = round(max(0.0, evaluated_at - bar_close_time), 3)
         sig["interval"] = interval
         sig["closed"] = True
         prev = self.last_signal
+        prev_side = str((prev or {}).get("side") or "FLAT")
+        sig["raw_side"] = sig.get("side")
+        if sig.get("ready", False):
+            sig["side"] = st.resolve_side(float(sig["score"]), prev_side, cfg)
+        else:
+            sig["side"] = "FLAT"
+        if sig["side"] in ("LONG", "SHORT") and sig.get("atr"):
+            sig["stop_loss"], sig["take_profit"] = R.build_protection(
+                sig["side"], float(sig["price"]), float(sig["atr"]),
+                float(cfg["risk"]["stop_atr_mult"]), float(cfg["risk"]["tp_rr"]),
+            )
+        else:
+            sig["stop_loss"] = None
+            sig["take_profit"] = None
         self.last_signal = sig
-        self.last_eval_ts = time.time()
+        self.last_eval_ts = evaluated_at
+
+        if not sig.get("ready", False):
+            self.auto_note = "指标预热中"
+            return
 
         changed = prev is None or prev.get("side") != sig["side"]
         acted = False
         if changed:
             self.paper.record_signal(sig, acted=False, symbol=self.market.symbol)
-            if cfg["alerts"].get("signal_alert") and prev is not None:
+            if notify_change and cfg["alerts"].get("signal_alert") and prev is not None:
                 arrow = {"LONG": "转多", "SHORT": "转空", "FLAT": "转中性"}[sig["side"]]
                 level = "info" if sig["side"] == "FLAT" else "signal"
                 self.paper.add_alert(
@@ -138,7 +171,7 @@ class Engine:
                     f"综合信号{arrow} · 评分 {sig['score']:+.1f}（阈值 ±{sig['threshold']:.0f}）· "
                     f"价格 {sig['price']:,.2f} · {sig['regime']['trend']}",
                 )
-            if prev is not None and self.notifier is not None:
+            if notify_change and prev is not None and self.notifier is not None:
                 try:
                     await self.notifier.notify_recommendation_change(sig, prev)
                 except Exception:  # noqa: BLE001
@@ -149,13 +182,13 @@ class Engine:
         else:
             self.auto_note = "自动交易关闭"
 
-    async def force_evaluate(self) -> Optional[dict[str, Any]]:
+    async def force_evaluate(self, *, notify_change: bool = True) -> Optional[dict[str, Any]]:
         cfg = self.config.data()
         rows = self.market.closed_candles(cfg["engine"]["interval"], 800)
         if not rows:
             return None
         self.last_bar_t = rows[-1]["t"]
-        await self._evaluate(rows, cfg, cfg["engine"]["interval"])
+        await self._evaluate(rows, cfg, cfg["engine"]["interval"], notify_change=notify_change)
         return self.last_signal
 
     # ---------------- 自动交易（仅模拟盘） ----------------
@@ -221,13 +254,22 @@ class Engine:
 
         if decision.action in ("OPEN", "FLIP"):
             want = str(sig["side"])
-            stop = float(sig["stop_loss"])
+            direction = 1 if want == "LONG" else -1
+            atr_v = float(sig.get("atr") or 0)
+            if atr_v <= 0:
+                self.auto_note = "缺少 ATR，跳过自动开仓"
+                return
+            fill_price = R.apply_slip(price, direction, slip)
+            stop, take_profit = R.build_protection(
+                want, fill_price, atr_v,
+                float(cfg["risk"]["stop_atr_mult"]), float(cfg["risk"]["tp_rr"]),
+            )
             try:
                 p = self.paper.open_position(
                     side=want,
-                    price=R.apply_slip(price, 1 if want == "LONG" else -1, slip),
+                    price=fill_price,
                     stop=stop,
-                    take_profit=sig.get("take_profit"),
+                    take_profit=take_profit,
                     risk_pct=float(cfg["risk"]["risk_per_trade_pct"]),
                     leverage=float(cfg["paper"]["leverage"]),
                     strategy="composite",
@@ -238,7 +280,7 @@ class Engine:
                 self.last_entry_ts = time.time()
                 self.paper.add_alert(
                     "signal", "trade",
-                    f"模拟盘开{('多' if want == 'LONG' else '空')} {p['qty']:.4f} {base} @ {price:,.2f}"
+                    f"模拟盘开{('多' if want == 'LONG' else '空')} {p['qty']:.4f} {base} @ {fill_price:,.2f}"
                     f" · 止损 {stop:,.2f} · 评分 {float(sig['score']):+.1f}",
                 )
                 self.auto_note = f"已自动开仓 {want}"

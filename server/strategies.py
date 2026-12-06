@@ -161,55 +161,58 @@ def macd_score(ctx: dict[str, Any], i: int) -> float:
 
 
 def rsi_score(ctx: dict[str, Any], i: int) -> float:
+    """RSI 均值回归：只认可“超卖/超买后重新回到区间”的确认信号。
+
+    单纯处于超卖区不加分，避免在单边下跌中提前抄底；回归时再用
+    布林带位置和价格拐头做二次确认。
+    """
     p = ctx["params"]["rsi"]
     r = ctx["rsi"][i]
-    if r is None:
+    if r is None or i < 1:
+        return 0.0
+    prev = ctx["rsi"][i - 1]
+    if prev is None:
         return 0.0
     os_, ob_ = float(p["oversold"]), float(p["overbought"])
-    score = 0.0
-    if r < os_:
-        score += 45.0
-    elif r > ob_:
-        score -= 45.0
     close, up, dn = ctx["closes"][i], ctx["bb_up"][i], ctx["bb_dn"][i]
-    if _ok(up, dn):
-        if close < dn:
+    prev_close = ctx["closes"][i - 1]
+    score = 0.0
+
+    if prev <= os_ and r > os_:
+        score = 55.0
+        if _ok(dn) and close >= dn:
             score += 25.0
-        elif close > up:
+        if close > prev_close:
+            score += 20.0
+    elif prev >= ob_ and r < ob_:
+        score = -55.0
+        if _ok(up) and close <= up:
             score -= 25.0
-    prev = ctx["rsi"][i - 1] if i >= 1 else None
-    if prev is not None:
-        if prev <= os_ and r > os_:
-            score += 30.0
-        elif prev >= ob_ and r < ob_:
-            score -= 30.0
+        if close < prev_close:
+            score -= 20.0
+
     adx_v = ctx["adx"][i]
     if adx_v is not None and adx_v > 28:
         score *= 0.5
     return max(-100.0, min(100.0, score))
 
-
 def breakout_score(ctx: dict[str, Any], i: int) -> float:
+    """区间突破：必须同时满足放量和 ADX 趋势确认。"""
     p = ctx["params"]["breakout"]
     up, dn = ctx["don_up"][i], ctx["don_dn"][i]
     if not _ok(up, dn):
         return 0.0
     close = ctx["closes"][i]
-    score = 0.0
-    if close > up:
-        score += 70.0
-    elif close < dn:
-        score -= 70.0
-    else:
+    if close <= up and close >= dn:
         return 0.0
-    vol, vma = ctx["vols"][i], ctx["vol_ma"][i]
-    if _ok(vma) and vma > 0 and vol >= vma * float(p["vol_mult"]):
-        score += 15.0 if score > 0 else -15.0
-    adx_v = ctx["adx"][i]
-    if adx_v is not None and adx_v >= 20:
-        score += 15.0 if score > 0 else -15.0
-    return max(-100.0, min(100.0, score))
 
+    vol, vma = ctx["vols"][i], ctx["vol_ma"][i]
+    adx_v = ctx["adx"][i]
+    vol_ok = _ok(vma) and vma > 0 and vol >= vma * float(p["vol_mult"])
+    adx_ok = adx_v is not None and adx_v >= 20.0
+    if not (vol_ok and adx_ok):
+        return 0.0
+    return 100.0 if close > up else -100.0
 
 def momentum_score(ctx: dict[str, Any], i: int) -> float:
     obv_sl, roc, esl = ctx["obv_slope"][i], ctx["roc"][i], ctx["ema10_slope"][i]
@@ -326,7 +329,84 @@ def explain(ctx: dict[str, Any], key: str, i: int = -1) -> list[str]:
 # --------------------------------------------------------------------------- #
 # 综合决策
 # --------------------------------------------------------------------------- #
-def _regime(ctx: dict[str, Any], i: int) -> dict[str, Any]:
+def _regime_mode(ctx: dict[str, Any], i: int, cfg: dict[str, Any]) -> str:
+    """趋势 / 震荡 / 过渡。过渡期不产生新方向，避免来回打脸。"""
+    adx_v = ctx["adx"][i]
+    if adx_v is None:
+        return "insufficient"
+    trend_adx = float(cfg.get("engine", {}).get("trend_adx", 23.0))
+    range_adx = float(cfg.get("engine", {}).get("range_adx", 18.0))
+    if adx_v >= trend_adx:
+        return "trend"
+    if adx_v <= range_adx:
+        return "range"
+    return "transition"
+
+
+def _effective_weights(ctx: dict[str, Any], i: int, cfg: dict[str, Any]) -> dict[str, float]:
+    """根据市场状态给子策略加权；借鉴趋势过滤 + 状态机，而非固定投票。"""
+    sp = cfg["strategies"]
+    raw = {k: float(sp[k]["weight"]) for k in REGISTRY_ORDER if bool(sp[k]["enabled"])}
+    if not raw:
+        return {k: 0.0 for k in REGISTRY_ORDER}
+    if not bool(cfg.get("engine", {}).get("regime_filter", True)):
+        total = sum(raw.values()) or 1.0
+        return {k: raw.get(k, 0.0) / total for k in REGISTRY_ORDER}
+
+    mode = _regime_mode(ctx, i, cfg)
+    mult = {k: 1.0 for k in REGISTRY_ORDER}
+    if mode == "trend":
+        mult.update({"rsi": 0.0, "trend": 1.2, "macd": 1.1, "breakout": 1.1})
+    elif mode == "range":
+        mult.update({"trend": 0.25, "macd": 0.25, "breakout": 0.10,
+                     "momentum": 0.25, "rsi": 1.5})
+    elif mode == "transition":
+        mult = {k: 0.0 for k in REGISTRY_ORDER}
+    else:
+        return {k: 0.0 for k in REGISTRY_ORDER}
+
+    weighted = {k: raw.get(k, 0.0) * mult[k] for k in REGISTRY_ORDER}
+    total = sum(weighted.values())
+    if total <= 0:
+        return {k: 0.0 for k in REGISTRY_ORDER}
+    return {k: weighted[k] / total for k in REGISTRY_ORDER}
+
+
+def resolve_side(score: float, prev_side: str, cfg: dict[str, Any], allow_short: bool = True) -> str:
+    """带迟滞的方向状态机：进入看阈值，退出看独立退出阈值。"""
+    enter = float(cfg["engine"]["threshold"])
+    exit_thr = max(0.0, float(cfg["engine"].get("exit_threshold", 0.0)))
+    flip = enter + max(0.0, float(cfg["engine"].get("min_score_flip", 0.0)))
+    prev = str(prev_side or "FLAT").upper()
+    if prev == "LONG":
+        if score <= -flip:
+            return "SHORT" if allow_short else "FLAT"
+        if score < exit_thr:
+            return "FLAT"
+        return "LONG"
+    if prev == "SHORT":
+        if score >= flip:
+            return "LONG"
+        if score > -exit_thr:
+            return "FLAT"
+        return "SHORT"
+    if score >= enter:
+        return "LONG"
+    if allow_short and score <= -enter:
+        return "SHORT"
+    return "FLAT"
+
+
+def direction_series(scores: Sequence[float], cfg: dict[str, Any], allow_short: bool = True) -> list[int]:
+    prev = "FLAT"
+    out: list[int] = []
+    for score in scores:
+        prev = resolve_side(float(score), prev, cfg, allow_short)
+        out.append(1 if prev == "LONG" else (-1 if prev == "SHORT" else 0))
+    return out
+
+
+def _regime(ctx: dict[str, Any], i: int, cfg: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     adx_v = ctx["adx"][i]
     atr_p = ctx["atr_pct"][i]
     if adx_v is None:
@@ -345,27 +425,31 @@ def _regime(ctx: dict[str, Any], i: int) -> dict[str, Any]:
             vol_label = "高波动"
         elif atr_p <= 0.7:
             vol_label = "低波动"
+    mode = _regime_mode(ctx, i, cfg) if cfg is not None else "off"
     return {"trend": label, "tone": tone, "volatility": vol_label,
-            "adx": adx_v, "atr_pct": atr_p}
+            "mode": mode, "adx": adx_v, "atr_pct": atr_p}
 
 
 def evaluate(ctx: dict[str, Any], cfg: dict[str, Any], i: int = -1) -> dict[str, Any]:
     """返回完整信号面板数据（默认取最后一根 K 线）。"""
     i = i if i >= 0 else ctx["n"] + i
     sp = cfg["strategies"]
+    mode = _regime_mode(ctx, i, cfg)
+    eff_weights = _effective_weights(ctx, i, cfg)
     details = []
-    weighted = 0.0
-    total_w = 0.0
-    bull = bear = 0
+    net = 0.0
+    bull = bear = active_count = 0
     for key in REGISTRY_ORDER:
         p = sp[key]
         score = SCORERS[key](ctx, i)
         enabled = bool(p["enabled"])
         weight = float(p["weight"])
+        eff_weight = eff_weights.get(key, 0.0)
+        active = enabled and eff_weight > 0
         side = "LONG" if score > 5 else ("SHORT" if score < -5 else "FLAT")
-        if enabled:
-            weighted += score * weight
-            total_w += weight
+        if active:
+            net += score * eff_weight
+            active_count += 1
             if score > 5:
                 bull += 1
             elif score < -5:
@@ -375,13 +459,14 @@ def evaluate(ctx: dict[str, Any], cfg: dict[str, Any], i: int = -1) -> dict[str,
             "label": LABELS[key],
             "description": DESCRIPTIONS[key],
             "enabled": enabled,
+            "active": active,
             "weight": weight,
+            "effective_weight": round(eff_weight, 4),
             "score": round(score, 1),
             "side": side,
             "reasons": explain(ctx, key, i),
             "params": {k: v for k, v in p.items() if k not in ("enabled", "weight")},
         })
-    net = (weighted / total_w) if total_w > 0 else 0.0
     net = max(-100.0, min(100.0, net))
     thr = float(cfg["engine"]["threshold"])
     if net >= thr:
@@ -407,12 +492,10 @@ def evaluate(ctx: dict[str, Any], cfg: dict[str, Any], i: int = -1) -> dict[str,
         "side": side,
         "threshold": thr,
         "confidence": round(min(100.0, abs(net)), 1),
-        "agreement": {
-            "bull": bull,
-            "bear": bear,
-            "total": sum(1 for k in REGISTRY_ORDER if sp[k]["enabled"]),
-        },
-        "regime": _regime(ctx, i),
+        "agreement": {"bull": bull, "bear": bear, "total": active_count},
+        "regime": _regime(ctx, i, cfg),
+        "regime_mode": mode,
+        "exit_threshold": float(cfg["engine"].get("exit_threshold", 0.0)),
         "atr": atr_v,
         "indicators": {
             "rsi": ctx["rsi"][i],
@@ -428,25 +511,21 @@ def evaluate(ctx: dict[str, Any], cfg: dict[str, Any], i: int = -1) -> dict[str,
         "stop_loss": sl,
         "take_profit": tp,
         "strategies": details,
-        "ready": ctx["n"] > 60 and atr_v is not None,
+        "ready": ctx["n"] >= 200 and atr_v is not None and ctx["ema_trend"][i] is not None,
     }
     return snapshot
 
 
 def composite_series(ctx: dict[str, Any], cfg: dict[str, Any], keys: Optional[Sequence[str]] = None) -> list[float]:
-    """按权重合成整段评分序列，用于回测。"""
-    sp = cfg["strategies"]
+    """按市场状态权重合成整段评分序列，用于回测。"""
     keys = list(keys or REGISTRY_ORDER)
-    total_w = sum(float(sp[k]["weight"]) for k in keys if sp[k]["enabled"]) or 1.0
     series = {k: score_series(ctx, k) for k in keys}
     n = ctx["n"]
     out = [0.0] * n
     for i in range(n):
-        acc = 0.0
-        for k in keys:
-            if sp[k]["enabled"]:
-                acc += series[k][i] * float(sp[k]["weight"])
-        out[i] = max(-100.0, min(100.0, acc / total_w))
+        weights = _effective_weights(ctx, i, cfg)
+        acc = sum(series[k][i] * weights.get(k, 0.0) for k in keys)
+        out[i] = max(-100.0, min(100.0, acc))
     return out
 
 

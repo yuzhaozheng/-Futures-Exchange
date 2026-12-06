@@ -23,6 +23,10 @@ DEFAULTS: dict[str, Any] = {
         "auto_trade": False,       # 是否让模拟盘按信号自动下单
         "interval": "4h",
         "threshold": 38.0,         # 综合分绝对值超过该值才给出方向
+        "exit_threshold": 0.0,     # 已有方向退出的分数阈值（迟滞，避免阈值边缘抖动）
+        "regime_filter": True,     # 按 ADX 区分趋势/震荡，动态调整子策略权重
+        "trend_adx": 23.0,          # ADX >= 该值视为趋势模式
+        "range_adx": 18.0,          # ADX <= 该值视为震荡模式
         "close_on_flat": False,    # 综合信号回到中性时是否平仓（频繁触发会增加交易成本）
         "cooldown_bars": 2,        # 同方向重复开仓冷却（K线根数）
         "min_score_flip": 12.0,    # 反向开仓需要的额外分差（不足则只平仓）
@@ -148,6 +152,14 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     if eng.get("interval") not in ("1m", "5m", "15m", "30m", "1h", "4h", "8h", "1d"):
         eng["interval"] = "5m"
     eng["threshold"] = _num(eng.get("threshold"), 5.0, 95.0, 38.0)
+    eng["exit_threshold"] = _num(eng.get("exit_threshold"), 0.0, 95.0, 0.0)
+    if eng["exit_threshold"] >= eng["threshold"]:
+        eng["exit_threshold"] = round(eng["threshold"] * 0.6, 1)
+    eng["regime_filter"] = bool(eng.get("regime_filter", True))
+    eng["trend_adx"] = _num(eng.get("trend_adx"), 15.0, 50.0, 23.0)
+    eng["range_adx"] = _num(eng.get("range_adx"), 5.0, 45.0, 18.0)
+    if eng["range_adx"] >= eng["trend_adx"]:
+        eng["trend_adx"], eng["range_adx"] = 23.0, 18.0
     eng["cooldown_bars"] = int(_num(eng.get("cooldown_bars"), 0, 50, 2))
     eng["min_score_flip"] = _num(eng.get("min_score_flip"), 0.0, 60.0, 12.0)
     eng["close_on_flat"] = bool(eng.get("close_on_flat", True))

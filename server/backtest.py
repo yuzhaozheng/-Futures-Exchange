@@ -67,16 +67,6 @@ def _apply(cfg: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _direction_sides(scores: Sequence[float], threshold: float, allow_short: bool = True) -> list[int]:
-    out = [0] * len(scores)
-    for i, s in enumerate(scores):
-        if s >= threshold:
-            out[i] = 1
-        elif s <= -threshold and allow_short:
-            out[i] = -1
-    return out
-
-
 def run_backtest(
     candles: Sequence[dict[str, Any]],
     cfg: dict[str, Any],
@@ -112,7 +102,7 @@ def run_backtest(
         gate_stats = gate["stats"]
     else:
         scores = st.series_for(ctx, cfg, strategy)
-        sides = _direction_sides(scores, thr, allow_short)
+        sides = st.direction_series(scores, cfg, allow_short=allow_short)
 
     closes, highs, lows, times = ctx["closes"], ctx["highs"], ctx["lows"], ctx["times"]
     atr = ctx["atr"]
@@ -170,8 +160,9 @@ def run_backtest(
             return
         fee = notional * fee_rate
         balance -= fee
-        sl = price - direction * stop_dist
-        tp = price + direction * stop_dist * tp_rr
+        sl, tp = R.build_protection(
+            "LONG" if direction > 0 else "SHORT", price, a, stop_mult, tp_rr,
+        )
         pos = {
             "dir": direction,
             "qty": qty,
@@ -238,6 +229,7 @@ def run_backtest(
             hit = R.check_stop_tp(
                 "LONG" if pos["dir"] > 0 else "SHORT",
                 c, h, l, pos["sl"], pos["tp"], float(risk["slippage_bps"]),
+                open_price=o,
             )
             if hit:
                 reason, px = hit
@@ -250,9 +242,19 @@ def run_backtest(
         unreal = (c - pos["entry"]) * pos["qty"] * pos["dir"] if pos else 0.0
         equity = balance + unreal
         equity_curve.append([int(times[i]), round(equity, 2)])
-        peak_equity = max(peak_equity, equity)
+        # 回撤同时考虑盘内最差权益；只按收盘算会低估真实风险。
+        best_intrabar = equity
+        worst_intrabar = equity
+        if pos is not None:
+            if pos["dir"] > 0:
+                best_intrabar = balance + (h - pos["entry"]) * pos["qty"]
+                worst_intrabar = balance + (l - pos["entry"]) * pos["qty"]
+            else:
+                best_intrabar = balance + (pos["entry"] - l) * pos["qty"]
+                worst_intrabar = balance + (pos["entry"] - h) * pos["qty"]
+        peak_equity = max(peak_equity, best_intrabar, equity)
         if peak_equity > 0:
-            max_dd = max(max_dd, (peak_equity - equity) / peak_equity * 100.0)
+            max_dd = max(max_dd, (peak_equity - min(worst_intrabar, equity)) / peak_equity * 100.0)
         dk = R.day_key(times[i])
         if dk != cur_day_key:
             cur_day_key = dk
@@ -271,8 +273,8 @@ def run_backtest(
                     "LONG" if pos["dir"] > 0 else "SHORT",
                     pos["extreme"], h, l, atr[i], trail_mult, pos["sl"],
                 )
+                pos["extreme"] = max(pos["extreme"], h) if pos["dir"] > 0 else min(pos["extreme"], l)
                 if moved:
-                    pos["extreme"] = max(pos["extreme"], h) if pos["dir"] > 0 else min(pos["extreme"], l)
                     pos["sl"] = new_stop
                     pos["stop_is_trail"] = True
 
@@ -299,12 +301,13 @@ def run_backtest(
             has_stop=bool(atr[i] is not None and atr[i] > 0),
         ))
         if decision.action in ("CLOSE", "FLIP"):
-            pending_exit = "反向信号" if direction else "信号中性"
+            pending_exit = decision.note
         if decision.action in ("OPEN", "FLIP"):
             pending_entry = direction
 
     if pos is not None:
-        _exit(n - 1, float(closes[n - 1]), "回测结束")
+        px = R.close_slip(float(closes[n - 1]), pos["dir"], float(risk["slippage_bps"]))
+        _exit(n - 1, px, "回测结束")
     final_equity = balance
 
     # ---------------- 统计 ----------------

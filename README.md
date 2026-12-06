@@ -124,12 +124,16 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 | 区间突破 | 过去 20 根高低点 + 量能 | 放量突破上沿 | 20% |
 | 量价动能 | OBV 斜率、ROC、量能均线 | OBV 上行、动量为正 | 10% |
 
-- 每个子策略输出 `-100 ~ +100`，按权重加权并归一化得到综合评分。
-- `|评分| ≥ 阈值` 才给方向，否则观望；再叠加 ADX/ATR 判断「趋势 / 震荡」「高波动 / 低波动」。
-- 止损 = 入场价 ∓ `ATR14 × 2.0`；止盈 = 入场价 ± `止损距离 × 2.5`（盈亏比 2.5）。
+- 每个子策略输出 `-100 ~ +100`，再按市场状态动态调整有效权重并归一化得到综合评分。
+- ADX 高时进入趋势模式，压低/关闭逆势 RSI；ADX 低时进入震荡模式，提高 RSI、压低趋势类策略；中间过渡期不产生新方向。
+- `|评分| ≥ 阈值` 才进入方向；已有方向使用独立 `exit_threshold` 退出，避免刚掉下阈值就反复切换。
+- RSI 必须在超卖/超买后出现回归确认；区间突破必须同时满足放量和 ADX 确认。
+- 止损 = 实际成交价 ∓ `ATR14 × 2.0`；止盈 = 实际成交价 ± `止损距离 × 2.5`，回测与模拟盘共用同一口径。
 - **只在 K 线收盘后计算信号**，不拿未走完的 K 线做判断，避免信号闪烁和未来函数。
 
-> 5m 周期信号更频繁，1h / 4h 更稳定。周期在「设置 → 引擎 → 周期」或回测区切换。
+> v2 的设计来源、验证结果和剩余风险见 [docs/strategy-upgrade.md](docs/strategy-upgrade.md)。
+
+> 5m/15m/1h 在升级后的同口径验证中均为负收益，当前仅 4h 通过长样本和成本压力检查。运行配置已切换为 4h；短周期需要单独研究，不能直接复用 4h 参数。
 
 ### 5.1 门控策略（实验）
 
@@ -154,7 +158,7 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 
 参数寻优是**样本内网格搜索**（阈值、止损倍数、盈亏比、移动止损，最多 200 组）。最优参数只代表这段历史，换一段时间很可能完全不同。正确用法是：寻优 → 换周期/换时间段再回测 → 仍稳定才考虑小仓实盘。
 
-规则一致性单测：`python tests/test_rules.py`（13 项）与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。邮件配置与正文测试：`python tests/test_email_notify.py`。CLI 测试：`python tests/test_cli.py`。
+规则一致性单测：`python tests/test_rules.py`（13 项）、`python tests/test_strategy_v2.py` 与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。邮件配置与正文测试：`python tests/test_email_notify.py`。CLI 测试：`python tests/test_cli.py`。
 
 ### 6.1 验证工具（回答「收益是策略还是运气」）
 
@@ -196,6 +200,10 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 ## 8.1 邮件推荐变动通知
 
 页面「设置 → 邮件通知」可配置 SMTP 邮箱。通知只在综合推荐方向发生变动时发送（做多 / 做空 / 观望切换），同一方向不会重复发送。
+
+邮件里的「K 线区间」按开盘时间 → 收盘时间展示。例如 5m 的 `16:30 → 16:35` K 线，会在 16:35 收盘并刷新到最终数据后才计算和发送，因此收到邮件时看到 16:30 是正常的，并不是用了旧信号。策略只使用已收盘 K 线；从收盘、最终行情刷新到 SMTP 送达通常还有数秒延迟。
+
+「观望」表示综合评分回到 `±阈值` 以内，不表示市场没有方向。5m 周期在阈值附近可能反复出现「做多 ↔ 观望」，邮件会同时显示前后评分，便于判断是真正反转还是阈值边缘抖动。
 
 QQ 邮箱示例：
 
@@ -257,8 +265,12 @@ fxe news translate --ids id1,id2 --json
 | 配置 | 默认 | 说明 |
 | --- | --- | --- |
 | `symbol` | `ETH_USDT` | 当前合约，也可用顶栏的币种按钮切换 |
-| `engine.interval` | `5m` | 引擎评估周期 |
-| `engine.threshold` | `38` | 触发门槛，越大越保守 |
+| `engine.interval` | `4h` | 引擎评估周期（已有配置不会被覆盖） |
+| `engine.threshold` | `38` | 进入方向的门槛，越大越保守 |
+| `engine.exit_threshold` | `0` | 已有方向退出的迟滞阈值；0 表示分数跨过 0 才退出 |
+| `engine.regime_filter` | `true` | 按 ADX 自动调整趋势/震荡策略权重 |
+| `engine.trend_adx` | `23` | ADX 达到该值进入趋势模式 |
+| `engine.range_adx` | `18` | ADX 低于该值进入震荡模式 |
 | `engine.auto_trade` | `false` | 自动模拟交易（仅模拟盘） |
 | `engine.close_on_flat` | `false` | 信号转中性是否平仓；开启会增加交易次数 |
 | `engine.cooldown_bars` | `2` | 同方向再入场冷却 |
@@ -268,7 +280,7 @@ fxe news translate --ids id1,id2 --json
 | `risk.stop_atr_mult` | `2.0` | 止损 = ATR × 倍数 |
 | `risk.tp_rr` | `2.5` | 止盈盈亏比 |
 | `risk.trailing_atr_mult` | `0` | >0 启用移动止损 |
-| `risk.max_daily_loss_pct` | `6.0` | 当日亏损上限，达到后暂停自动交易 |
+| `risk.max_daily_loss_pct` | `6.0` | 当日亏损上限；达到后有仓风险平仓、无仓暂停自动交易 |
 | `paper.initial_balance` | `10000` | 模拟初始资金（重置后生效） |
 | `alerts.price_upper/lower` | `0` | 价格告警，0 = 关闭 |
 | `alerts.rsi_upper/lower` | `75/25` | RSI 告警 |
