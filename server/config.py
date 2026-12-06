@@ -85,6 +85,12 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,
         "refresh_sec": 300,
         "max_items": 120,
+        "translate_enabled": True,
+        "translate_provider": "libretranslate",
+        "translate_url": "http://127.0.0.1:5000/translate",
+        "translate_api_key": "",
+        "translate_target": "zh-CN",
+        "translate_max_items": 12,
     },
     # 通知：Server酱微信推送 + SMTP 邮件推荐变动通知
     "notify": {
@@ -207,6 +213,15 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     news["enabled"] = bool(news.get("enabled", True))
     news["refresh_sec"] = int(_num(news.get("refresh_sec"), 60, 3600, 300))
     news["max_items"] = int(_num(news.get("max_items"), 20, 500, 120))
+    news["translate_enabled"] = bool(news.get("translate_enabled", True))
+    provider = str(news.get("translate_provider") or "libretranslate").lower()
+    news["translate_provider"] = provider if provider in ("libretranslate", "argos", "bing", "google") else "libretranslate"
+    url = str(news.get("translate_url") or "http://127.0.0.1:5000/translate").strip()
+    news["translate_url"] = url[:500] if url.startswith(("http://", "https://")) else "http://127.0.0.1:5000/translate"
+    news["translate_api_key"] = str(news.get("translate_api_key") or "").strip()[:256]
+    target = str(news.get("translate_target") or "zh-CN").strip()
+    news["translate_target"] = target[:16] if target else "zh-CN"
+    news["translate_max_items"] = int(_num(news.get("translate_max_items"), 5, 60, 12))
 
     nt = cfg["notify"]
     nt["enabled"] = bool(nt.get("enabled", False))

@@ -569,6 +569,14 @@ async def api_news_refresh() -> dict[str, Any]:
     return await news.refresh()
 
 
+@app.post("/api/news/translate")
+async def api_news_translate(payload: dict[str, Any]) -> dict[str, Any]:
+    ids = payload.get("ids") or []
+    if not isinstance(ids, list):
+        raise HTTPException(400, "ids 必须是数组")
+    return await news.translate_items([str(x) for x in ids])
+
+
 # ---------------- Phase 2：历史数据与验证 ----------------
 @app.get("/api/history/status")
 async def api_history_status() -> dict[str, Any]:

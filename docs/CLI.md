@@ -169,6 +169,7 @@ fxe news list --limit 20 --json
 fxe news list --category ETH --min-impact 3 --json
 fxe news status --json
 fxe news refresh --json
+fxe news translate --ids id1,id2 --json
 ```
 
 资讯源包括 Cointelegraph、Decrypt、Blockworks、The Block、SEC、Federal Reserve 和 Ethereum Foundation。每条资讯包含来源、发布时间、影响等级、情绪和标签。

@@ -106,6 +106,8 @@ COMMANDS: list[dict[str, Any]] = [
          examples=["fxe news list --limit 20 --json"]),
     _cmd("news.status", "查看资讯源健康状态", examples=["fxe news status --json"]),
     _cmd("news.refresh", "立即刷新资讯源", examples=["fxe news refresh --json"]),
+    _cmd("news.translate", "批量翻译资讯标题和摘要", params="--ids id1,id2",
+         examples=["fxe news translate --ids id1,id2 --json"]),
     _cmd("logs.tail", "读取本地 app.log 尾部", params="--lines", examples=["fxe logs tail --lines 100 --json"]),
     _cmd("serve", "启动本地 FastAPI 服务", params="--host --port --reload", examples=["fxe serve"]),
 ]
@@ -598,6 +600,10 @@ async def _cmd_news(args: argparse.Namespace) -> tuple[str, Any, str]:
     if args.action == "refresh":
         data = await client.request("POST", "/api/news/refresh", body={})
         return "news.refresh", data, _pretty(data)
+    if args.action == "translate":
+        ids = [x.strip() for x in str(args.ids or "").split(",") if x.strip()]
+        data = await client.request("POST", "/api/news/translate", body={"ids": ids})
+        return "news.translate", data, _pretty(data)
     data = await client.request("GET", "/api/news", params={
         "limit": args.limit, "category": args.category, "min_impact": args.min_impact,
     })
@@ -854,6 +860,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-impact", type=float, default=0.0)
     news_sub.add_parser("status", parents=[common])
     news_sub.add_parser("refresh", parents=[common])
+    p = news_sub.add_parser("translate", parents=[common])
+    p.add_argument("--ids", required=True, help="逗号分隔的资讯 ID")
 
     p = sub.add_parser("logs", help="日志", parents=[common])
     logs_sub = p.add_subparsers(dest="action", required=True)

@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from server.news import FeedSource, NewsFeed, _clean_text, _impact, _sentiment, _tag_text
+from server.news import FeedSource, NewsFeed, _clean_text, _impact, _parse_google_translation, _sentiment, _tag_text
 
 
 class DummyConfig:
@@ -59,6 +59,13 @@ def test_scoring():
     print("scoring OK")
 
 
+def test_translation_parser():
+    data = [[["Ripple 首席执行官表示 2028 年不够快\n\n", "Ripple CEO says 2028 is not soon enough\n\n", None],
+             ["Ripple 正在加快计划。", "Ripple is speeding up the plan.", None]], None, "en"]
+    assert _parse_google_translation(data) == "Ripple 首席执行官表示 2028 年不够快\n\nRipple 正在加快计划。"
+    print("translation parser OK")
+
+
 def test_snapshot_filter():
     feed = NewsFeed(DummyConfig())
     src = FeedSource("Test", "https://example.com/rss", "crypto_media", "media")
@@ -73,6 +80,7 @@ def test_snapshot_filter():
 def main():
     test_parse()
     test_scoring()
+    test_translation_parser()
     test_snapshot_filter()
     print("news tests passed")
 

@@ -23,7 +23,8 @@ const S = {
   reloadTimer: null, lastChartTick: 0, lastPrice: 0, flashTimer: null,
   overlay: { ema: true, boll: false, ema200: true }, osc: "macd",
   lastPoll: 0, btResult: null, stratCacheKey: "", news: null, newsCat: "all", newsLoading: false,
-  mode: "beginner", qside: "LONG", riskPreset: 1, levelSide: null,
+  newsZh: {}, newsShowOriginal: false, newsTranslating: false,
+  mode: "beginner", sideTab: "action", qside: "LONG", riskPreset: 1, levelSide: null,
   symbol: "ETH_USDT", base: "ETH", symbols: null, switching: false, symCat: "all", symSort: "vol",
 };
 
@@ -115,6 +116,7 @@ function beep() {
 async function init() {
   bindEvents();
   restorePrefs();
+  setSideTab(localStorage.getItem("eth.sideTab") || "action");
   applyMode();
   initChart();
   try {
@@ -133,6 +135,18 @@ async function init() {
     if (!S.wsReady && Date.now() - S.lastPoll > 5000) { S.lastPoll = Date.now(); pollFallback(); }
   }, 5000);
   if (localStorage.getItem("eth.onboarded") !== "1") setTimeout(openWelcome, 900);
+}
+
+function setSideTab(tab) {
+  const valid = ["action", "signal", "intel"];
+  S.sideTab = valid.includes(tab) ? tab : "action";
+  document.querySelectorAll("#sideTabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.sideTab === S.sideTab);
+  });
+  document.querySelectorAll("[data-side-pane]").forEach((pane) => {
+    pane.classList.toggle("active", pane.dataset.sidePane === S.sideTab);
+  });
+  localStorage.setItem("eth.sideTab", S.sideTab);
 }
 
 function restorePrefs() {
@@ -1039,6 +1053,27 @@ function renderAlerts(alerts) {
   }
 }
 
+async function translateNews(items) {
+  if (S.newsShowOriginal || S.newsTranslating) return;
+  const ids = (items || []).slice(0, 12)
+    .map((item) => String(item.id || ""))
+    .filter((id) => id && !S.newsZh[id]);
+  if (!ids.length) return;
+  S.newsTranslating = true;
+  renderNews(S.news || {});
+  try {
+    for (let i = 0; i < ids.length; i += 4) {
+      const r = await api("/api/news/translate", { method: "POST", body: { ids: ids.slice(i, i + 4) } });
+      if (r.translations) Object.assign(S.newsZh, r.translations);
+      renderNews(S.news || {});
+      if (S.newsShowOriginal) break;
+    }
+  } finally {
+    S.newsTranslating = false;
+    renderNews(S.news || {});
+  }
+}
+
 async function loadNews() {
   if (S.newsLoading) return;
   S.newsLoading = true;
@@ -1046,6 +1081,7 @@ async function loadNews() {
     const data = await api("/api/news?limit=60");
     S.news = data;
     renderNews(data);
+    translateNews(data.items || []).catch(() => {});
   } catch (e) {
     const status = $("newsStatus");
     if (status) status.textContent = "获取失败";
@@ -1067,7 +1103,7 @@ function renderNews(data) {
   const status = $("newsStatus");
   if (status) {
     const when = data?.last_refresh ? fmtHM(data.last_refresh) : "加载中";
-    status.textContent = `${filtered.length} 条 · ${when}`;
+    status.textContent = `${filtered.length} 条 · ${when}${S.newsTranslating ? " · 翻译中" : ""}`;
     status.title = data?.last_error || "";
   }
   const hint = $("newsHint");
@@ -1090,17 +1126,22 @@ function renderNews(data) {
     const sentiClass = senti > 0.05 ? " positive" : senti < -0.05 ? " negative" : "";
     const sentiText = senti > 0.05 ? `情绪 +${senti.toFixed(2)}` : senti < -0.05 ? `情绪 ${senti.toFixed(2)}` : "情绪中性";
     const tags = (item.tags || []).slice(0, 3).map((t) => `<span class="news-tag">${escapeHtml(t)}</span>`).join("");
+    const translated = S.newsZh[String(item.id || "")] || {};
+    const useZh = !S.newsShowOriginal && translated.title;
+    const title = useZh ? translated.title : (item.title || "");
+    const summary = useZh ? (translated.summary || item.summary || "") : (item.summary || "");
+    const zhTag = useZh ? `<span class="news-tag news-zh">中文</span>` : "";
     return `<article class="news-item${high}">
       <div class="news-top">
         <span class="news-source">${escapeHtml(item.source || "未知来源")}</span>
         <span class="news-impact${high}">${impactText}</span>
       </div>
-      <a class="news-title" href="${escapeHtml(item.url || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || "")}</a>
-      <div class="news-summary">${escapeHtml((item.summary || "").slice(0, 180))}</div>
+      <a class="news-title" href="${escapeHtml(item.url || "#")}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)}</a>
+      <div class="news-summary">${escapeHtml(summary.slice(0, 180))}</div>
       <div class="news-meta">
         <span>${fmtHM(item.published_at)}</span>
         <span class="news-sentiment${sentiClass}">${sentiText}</span>
-        ${tags}
+        ${zhTag}${tags}
       </div>
     </article>`;
   }).join("");
@@ -1830,6 +1871,12 @@ function bindEvents() {
     toast("已全部标记为已读", "ok");
   });
 
+  $("btnNewsTranslate").addEventListener("click", () => {
+    S.newsShowOriginal = !S.newsShowOriginal;
+    $("btnNewsTranslate").textContent = S.newsShowOriginal ? "看中文" : "看原文";
+    renderNews(S.news || {});
+    if (!S.newsShowOriginal) translateNews((S.news?.items || [])).catch(() => {});
+  });
   document.querySelectorAll("#newsFilters button").forEach((b) => {
     b.addEventListener("click", () => {
       S.newsCat = b.dataset.newsCat || "all";
@@ -1866,6 +1913,9 @@ function bindEvents() {
   $("btnOptimize").addEventListener("click", runOptimize);
   $("btnSimpleTest").addEventListener("click", simpleTest);
 
+  document.querySelectorAll("#sideTabs button").forEach((b) => {
+    b.addEventListener("click", () => setSideTab(b.dataset.sideTab));
+  });
   document.querySelectorAll("#modeSwitch button").forEach((b) => {
     b.addEventListener("click", () => setMode(b.dataset.mode));
   });

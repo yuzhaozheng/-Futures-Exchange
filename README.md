@@ -224,12 +224,21 @@ QQ 邮箱示例：
 
 每条资讯包含来源、时间、分类、影响等级、情绪和标签（ETH / BTC / 监管 / 宏观 / 安全 / 风险）。资讯每 5 分钟刷新，也可以点面板里的「刷新」。
 
+资讯默认自动翻译成中文，可点「看原文 / 看中文」切换。翻译优先调用已部署的 LibreTranslate 服务：
+
+```text
+http://47.92.217.120:5000/translate
+```
+
+如果公网 5000 端口关闭，可建立 SSH 隧道后把配置改为 `http://127.0.0.1:5000/translate`。LibreTranslate 不可用时自动回退本地 Argos 模型，首次使用会下载约 70MB 的英译中模型。
+
 相关接口：
 
 ```text
 GET  /api/news
 GET  /api/news/status
 POST /api/news/refresh
+POST /api/news/translate
 ```
 
 命令行：
@@ -238,6 +247,7 @@ POST /api/news/refresh
 fxe news list --limit 20 --json
 fxe news status --json
 fxe news refresh --json
+fxe news translate --ids id1,id2 --json
 ```
 
 ## 9. 主要配置
@@ -267,6 +277,12 @@ fxe news refresh --json
 | `news.enabled` | `true` | 是否启用资讯雷达 |
 | `news.refresh_sec` | `300` | 资讯刷新间隔（秒） |
 | `news.max_items` | `120` | 内存中保留的最大资讯数 |
+| `news.translate_enabled` | `true` | 是否自动翻译资讯 |
+| `news.translate_provider` | `libretranslate` | 主翻译通道 |
+| `news.translate_url` | 已部署地址 | LibreTranslate `/translate` 接口 |
+| `news.translate_api_key` | 空 | LibreTranslate API Key，可选 |
+| `news.translate_target` | `zh-CN` | 翻译目标语言 |
+| `news.translate_max_items` | `12` | 单次最多翻译条数 |
 | `notify.email.enabled` | `false` | 是否发送推荐变动邮件 |
 | `notify.email.smtp_host` | `smtp.qq.com` | SMTP 服务器 |
 | `notify.email.smtp_port` | `465` | SMTP 端口 |
@@ -297,6 +313,7 @@ fxe news refresh --json
 | GET | `/api/news` | 资讯雷达列表 |
 | GET | `/api/news/status` | 资讯源健康状态 |
 | POST | `/api/news/refresh` | 立即刷新资讯源 |
+| POST | `/api/news/translate` | 批量翻译资讯标题和摘要 |
 | GET | `/api/history/status` | 本地历史缓存状态（根数、时间跨度） |
 | POST | `/api/history/sync` | 后台同步历史 K 线 |
 | POST | `/api/walkforward` | 滚动样本外验证（后台任务） |
