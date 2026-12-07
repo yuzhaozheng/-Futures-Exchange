@@ -144,13 +144,10 @@ class MarketFeed:
             try:
                 now = time.time()
                 active = self.active_interval
-                mtf = (self.cfg.get("engine", {}) or {}).get("mtf", {}) or {}
-                mtf_fast = {str(mtf.get("confirm_interval") or "1h"),
-                            str(mtf.get("risk_interval") or "15m")}
                 order = ([active] if active in INTERVALS else []) + [iv for iv in INTERVALS if iv != active]
                 for iv in order:
-                    # 当前周期 2 秒；MTF 确认/风险周期 10 秒；其余周期 30 秒。
-                    every = 2.0 if iv == active else (10.0 if iv in mtf_fast else 30.0)
+                    # 当前周期优先刷新，收盘后尽快拿到最终 K 线；非当前周期保持低频。
+                    every = 2.0 if iv == active else 30.0
                     if now - self._last_rest.get(iv, 0) >= every:
                         await self._fetch_interval(iv, 600)
                 if now - self._last_rest.get("__meta", 0) >= 20:

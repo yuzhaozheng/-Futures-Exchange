@@ -728,12 +728,6 @@ function renderSignal(sig, engine) {
   const regime = sig.regime || {};
   const ind = sig.indicators || {};
   const agree = sig.agreement || {};
-  const mtf = (S.snapshot && S.snapshot.mtf) || null;
-  const mtfState = mtf && mtf.state ? (mtf.state.state || "") : "";
-  const mtfBias = mtf && mtf.bias ? (mtf.bias.side || "FLAT") : "";
-  const mtfConfirm = mtf && mtf.confirm ? (mtf.confirm.side || "FLAT") : "";
-  const mtfRisk = mtf && mtf.risk && mtf.risk.active ? (mtf.risk.reason || "风险") : "正常";
-  const mtfStateText = { IDLE: "等待", WATCH: "观察区", ACTIONABLE: "可操作", HOLD: "持有中", INVALIDATED: "已失效", COOLDOWN: "冷却中" }[mtfState] || mtfState;
   const modeText = { trend: "趋势模式", range: "震荡模式", transition: "过渡期", insufficient: "预热中" }[sig.regime_mode] || "";
   const chips = [
     `<span class="tag ${regime.tone === "range" ? "range" : ""}">${regime.trend || "--"}${modeText ? " · " + modeText : ""}</span>`,
@@ -742,10 +736,6 @@ function renderSignal(sig, engine) {
     `<span class="tag muted">RSI ${fmt(ind.rsi, 1)}</span>`,
     `<span class="tag ${agree.bull > agree.bear ? "" : "muted"}">一致性 ${agree.bull || 0}多 / ${agree.bear || 0}空</span>`,
   ];
-  if (mtfState) {
-    const sideText = mtfBias === "LONG" ? "多" : mtfBias === "SHORT" ? "空" : "中";
-    chips.unshift(`<span class="tag ${mtfBias === "LONG" ? "long" : mtfBias === "SHORT" ? "short" : "muted"}">MTF ${mtfStateText} · ${sideText}</span>`);
-  }
   $("sigChips").innerHTML = chips.join("");
 
   $("sigSl").textContent = sig.stop_loss ? fmtPrice(sig.stop_loss) : "--";
@@ -759,11 +749,6 @@ function renderSignal(sig, engine) {
   if (engine) {
     bits.push(`引擎周期 ${engine.interval.toUpperCase()}，阈值 ±${Number(engine.threshold).toFixed(0)}，每根 K 线收盘评估。`);
     if (engine.paused_reason === "daily_loss") bits.push("已触发当日亏损上限，自动交易暂停。");
-  }
-  if (mtfState) {
-    const biasText = mtfBias === "LONG" ? "做多" : mtfBias === "SHORT" ? "做空" : "观望";
-    const confirmText = mtfConfirm === "LONG" ? "做多" : mtfConfirm === "SHORT" ? "做空" : "观望";
-    bits.push(`多周期：4h ${biasText} · 1h ${confirmText} · 15m ${mtfRisk} · 状态 ${mtfStateText}`);
   }
   const top = (sig.strategies || [])
     .filter((x) => x.active && Math.abs(x.score) >= 10)
@@ -1659,22 +1644,6 @@ const CFG_LABELS = {
   "engine.regime_filter": "趋势/震荡自适应权重", "engine.trend_adx": "趋势模式 ADX",
   "engine.range_adx": "震荡模式 ADX", "engine.cooldown_bars": "开仓冷却（K线）",
   "engine.close_on_flat": "中性信号平仓", "engine.min_score_flip": "反向信号分差",
-  "engine.mtf.enabled": "多周期状态机", "engine.mtf.bias_interval": "4h 方向周期",
-  "engine.mtf.confirm_interval": "1h 确认周期", "engine.mtf.risk_interval": "15m 风险周期",
-  "engine.mtf.require_confirmation_for_trade": "1h 确认约束交易",
-  "engine.mtf.confirmation_bars": "确认 K 线数", "engine.mtf.zone_atr": "观察区 ATR",
-  "engine.mtf.exit_atr": "失效区 ATR", "engine.mtf.bias_adx_min": "4h Bias ADX",
-  "engine.mtf.min_provisional_bars": "临时 4h 最少 1h 根数",
-  "engine.mtf.watch_timeout_bars": "观察超时（1h）", "engine.mtf.cooldown_bars": "失效冷却（1h）",
-  "engine.mtf.failed_action_cooldown_bars": "连续失效冷却（1h）",
-  "engine.mtf.failed_action_window_hours": "失效统计窗口（小时）",
-  "engine.mtf.max_action_failures": "连续失效次数",
-  "engine.mtf.risk_atr_lookback": "风险 ATR 回看根数", "engine.mtf.risk_atr_spike": "风险 ATR 放大倍数",
-  "engine.mtf.risk_veto": "15m 风险否决操作",
-  "engine.mtf.risk_cooldown_sec": "15m 风险冷却（秒）", "engine.mtf.stale_repeat_sec": "行情异常重复（秒）",
-  "notify.events.watch": "通知观察区", "notify.events.actionable": "通知可操作",
-  "notify.events.invalidated": "通知失效", "notify.events.risk": "通知 15m 风险",
-  "notify.events.data_stale": "通知行情异常",
   "risk.risk_per_trade_pct": "单笔风险 %", "risk.max_leverage": "最大杠杆", "risk.stop_atr_mult": "ATR 止损倍数",
   "risk.tp_rr": "盈亏比", "risk.trailing_atr_mult": "移动止损 ATR", "risk.fee_rate": "手续费率",
   "risk.slippage_bps": "滑点（bps）", "risk.max_daily_loss_pct": "日亏损上限 %",
@@ -1685,7 +1654,7 @@ const CFG_LABELS = {
   "alerts.rsi_upper": "RSI 超买阈值", "alerts.rsi_lower": "RSI 超卖阈值",
   "alerts.signal_alert": "信号翻转告警", "alerts.sound": "声音提醒",
   "notify.enabled": "启用 Server酱", "notify.min_level": "推送级别", "notify.sendkey": "SendKey",
-  "notify.email.enabled": "启用邮件通知", "notify.email.action_reminders": "操作提醒", "notify.email.legacy_weakening": "旧版评分减弱提醒", "notify.email.smtp_host": "SMTP 服务器",
+  "notify.email.enabled": "启用邮件通知", "notify.email.action_reminders": "操作提醒", "notify.email.smtp_host": "SMTP 服务器",
   "notify.email.smtp_port": "SMTP 端口", "notify.email.security": "SMTP 加密",
   "notify.email.username": "邮箱账号", "notify.email.password": "邮箱授权码",
   "notify.email.from": "发件人", "notify.email.to": "收件人（逗号分隔）",
@@ -1705,8 +1674,7 @@ const STRAT_DESC = {
 
 function fieldHtml(path, value) {
   const label = CFG_LABELS[path] || path;
-  if (path === "engine.interval" || path === "engine.mtf.bias_interval" ||
-      path === "engine.mtf.confirm_interval" || path === "engine.mtf.risk_interval") {
+  if (path === "engine.interval") {
     const opts = Object.keys(SEC).map((iv) =>
       `<option value="${iv}" ${iv === value ? "selected" : ""}>${iv.toUpperCase()}</option>`).join("");
     return `<label>${label}<select class="select" data-path="${path}" data-type="text">${opts}</select></label>`;
@@ -1751,15 +1719,6 @@ function renderSettings() {
   html += engineKeys.map((k) => fieldHtml(`engine.${k}`, cfg.engine[k])).join("");
   html += `</div></div>`;
 
-  const mtfKeys = ["enabled", "bias_interval", "confirm_interval", "risk_interval",
-    "require_confirmation_for_trade", "confirmation_bars", "zone_atr", "exit_atr",
-    "bias_adx_min", "min_provisional_bars", "watch_timeout_bars", "cooldown_bars",
-    "failed_action_cooldown_bars", "failed_action_window_hours", "max_action_failures",
-    "risk_atr_lookback", "risk_atr_spike", "risk_veto", "risk_cooldown_sec", "stale_repeat_sec"];
-  html += `<div class="cfg-group pro-only"><h4>多周期状态机</h4><div class="cfg-grid">`;
-  html += mtfKeys.map((k) => fieldHtml(`engine.mtf.${k}`, cfg.engine.mtf?.[k] ?? "")).join("");
-  html += `</div><div class="hint" style="padding-top:8px">4h 定方向，1h 确认，15m 只做风险提示。默认只影响通知；开启“1h 确认约束交易”前请先跑影子验证。</div></div>`;
-
   html += `<div class="cfg-group pro-only"><h4>策略与权重</h4><div class="cfg-grid">`;
   for (const key of Object.keys(cfg.strategies)) {
     const st = cfg.strategies[key];
@@ -1788,13 +1747,8 @@ function renderSettings() {
   html += paperKeys.map((k) => fieldHtml(`paper.${k}`, cfg.paper[k])).join("");
   html += `</div></div>`;
 
-  const eventKeys = ["watch", "actionable", "invalidated", "risk", "data_stale"];
-  html += `<div class="cfg-group"><h4>多周期通知事件</h4><div class="cfg-grid">`;
-  html += eventKeys.map((k) => fieldHtml(`notify.events.${k}`, cfg.notify.events?.[k] ?? false)).join("");
-  html += `</div></div>`;
-
   html += `<div class="cfg-group"><h4>邮件通知 · 操作提醒</h4><div class="cfg-grid">`;
-  const emailKeys = ["enabled", "action_reminders", "legacy_weakening", "smtp_host", "smtp_port", "security", "username", "password", "from", "to"];
+  const emailKeys = ["enabled", "action_reminders", "smtp_host", "smtp_port", "security", "username", "password", "from", "to"];
   html += emailKeys.map((k) => fieldHtml(`notify.email.${k}`, cfg.notify.email[k] ?? "")).join("");
   html += `</div><div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">`;
   html += `<button type="button" class="btn ghost small" id="btnTestEmail">发送测试邮件</button>`;
