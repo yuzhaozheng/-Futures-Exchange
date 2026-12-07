@@ -690,12 +690,24 @@ function setSignalSide(el, side) {
   el.className = "sig-side " + (side === "LONG" ? "long" : side === "SHORT" ? "short" : "flat");
 }
 
+function signalIsWeak(sig) {
+  if (!sig || !sig.side || sig.side === "FLAT") return false;
+  const score = Number(sig.score || 0);
+  const thr = Number(sig.threshold || 0);
+  const raw = sig.raw_side || (Math.abs(score) >= thr ? sig.side : "FLAT");
+  return raw !== sig.side;
+}
+
 function renderSignal(sig, engine) {
   if (!sig) return;
   const side = sig.side || "FLAT";
+  const weak = signalIsWeak(sig);
   const sideEl = $("sigSide");
-  sideEl.textContent = side === "LONG" ? "做 多" : side === "SHORT" ? "做 空" : "观 望";
-  setSignalSide(sideEl, side);
+  sideEl.textContent = weak
+    ? (side === "LONG" ? "多头减弱" : "空头减弱")
+    : (side === "LONG" ? "做 多" : side === "SHORT" ? "做 空" : "观 望");
+  if (weak) sideEl.className = "sig-side weak";
+  else setSignalSide(sideEl, side);
 
   const score = Number(sig.score || 0);
   $("sigScore").textContent = (score > 0 ? "+" : "") + score.toFixed(1);
@@ -810,6 +822,14 @@ function plainAdvice(sig) {
       risk: "现在看到的评分还不能作为操作依据。",
     };
   }
+  if (signalIsWeak(sig)) {
+    const long = side === "LONG";
+    return {
+      tone: "wait", action: `${long ? "多头" : "空头"}动能减弱 · 不要追单`,
+      sub: `评分 ${score > 0 ? "+" : ""}${score.toFixed(0)} 已回到入场门槛 ±${thr.toFixed(0)} 内，但迟滞方向仍显示为${long ? "偏多" : "偏空"}。`,
+      risk: `已有${long ? "多" : "空"}单建议收紧止损、考虑分批止盈；空仓则等待评分重新站上门槛或方向正式转变。当前行情：${regime}、${vol}。`,
+    };
+  }
   if (side === "LONG") {
     return {
       tone: "long", action: "偏看涨 · 可以考虑轻仓做多",
@@ -843,6 +863,9 @@ function renderGuide(sig, engine) {
   if (!sig) {
     pill.textContent = "等待信号";
     pill.className = "pill";
+  } else if (signalIsWeak(sig)) {
+    pill.textContent = sig.side === "LONG" ? "多头减弱" : "空头减弱";
+    pill.className = "pill warn";
   } else {
     pill.textContent = sig.side === "LONG" ? "偏看涨" : sig.side === "SHORT" ? "偏看跌" : "观望";
     pill.className = "pill " + (sig.side === "LONG" ? "long" : sig.side === "SHORT" ? "short" : "");
@@ -1064,13 +1087,24 @@ async function translateNews(items) {
   S.newsTranslateError = "";
   renderNews(S.news || {});
   try {
+    const retry = [];
     for (let i = 0; i < ids.length; i += 4) {
       const r = await api("/api/news/translate", { method: "POST", body: { ids: ids.slice(i, i + 4) } });
       if (r.translations) Object.assign(S.newsZh, r.translations);
-      if (r.missing?.length) S.newsTranslateError = "部分翻译失败";
+      if (r.missing?.length) retry.push(...r.missing);
       renderNews(S.news || {});
       if (S.newsShowOriginal) break;
     }
+    if (retry.length && !S.newsShowOriginal) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      for (let i = 0; i < retry.length; i += 4) {
+        const r = await api("/api/news/translate", { method: "POST", body: { ids: retry.slice(i, i + 4) } });
+        if (r.translations) Object.assign(S.newsZh, r.translations);
+        renderNews(S.news || {});
+      }
+    }
+    const missingCount = ids.filter((id) => !S.newsZh[id]).length;
+    S.newsTranslateError = missingCount ? `${missingCount} 条暂未翻译` : "";
   } catch (e) {
     S.newsTranslateError = e.message || "翻译失败";
     throw e;
@@ -1086,6 +1120,7 @@ async function loadNews() {
   try {
     const data = await api("/api/news?limit=60");
     S.news = data;
+    if (data.translations) Object.assign(S.newsZh, data.translations);
     renderNews(data);
     translateNews(data.items || []).catch(() => {});
   } catch (e) {
@@ -1619,7 +1654,7 @@ const CFG_LABELS = {
   "alerts.rsi_upper": "RSI 超买阈值", "alerts.rsi_lower": "RSI 超卖阈值",
   "alerts.signal_alert": "信号翻转告警", "alerts.sound": "声音提醒",
   "notify.enabled": "启用 Server酱", "notify.min_level": "推送级别", "notify.sendkey": "SendKey",
-  "notify.email.enabled": "启用邮件通知", "notify.email.smtp_host": "SMTP 服务器",
+  "notify.email.enabled": "启用邮件通知", "notify.email.action_reminders": "操作提醒", "notify.email.smtp_host": "SMTP 服务器",
   "notify.email.smtp_port": "SMTP 端口", "notify.email.security": "SMTP 加密",
   "notify.email.username": "邮箱账号", "notify.email.password": "邮箱授权码",
   "notify.email.from": "发件人", "notify.email.to": "收件人（逗号分隔）",
@@ -1712,13 +1747,13 @@ function renderSettings() {
   html += paperKeys.map((k) => fieldHtml(`paper.${k}`, cfg.paper[k])).join("");
   html += `</div></div>`;
 
-  html += `<div class="cfg-group"><h4>邮件通知 · 推荐变动</h4><div class="cfg-grid">`;
-  const emailKeys = ["enabled", "smtp_host", "smtp_port", "security", "username", "password", "from", "to"];
+  html += `<div class="cfg-group"><h4>邮件通知 · 操作提醒</h4><div class="cfg-grid">`;
+  const emailKeys = ["enabled", "action_reminders", "smtp_host", "smtp_port", "security", "username", "password", "from", "to"];
   html += emailKeys.map((k) => fieldHtml(`notify.email.${k}`, cfg.notify.email[k] ?? "")).join("");
   html += `</div><div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">`;
   html += `<button type="button" class="btn ghost small" id="btnTestEmail">发送测试邮件</button>`;
   html += `<span class="hint" id="emailTestStatus"></span></div>`;
-  html += `<div class="hint" style="padding-top:8px">只在推荐方向发生变动时发送（做多 / 做空 / 观望切换）。QQ 邮箱请使用 SMTP 授权码，不是登录密码。</div></div>`;
+  html += `<div class="hint" style="padding-top:8px">方向变动始终发送；“操作提醒”还会发送动能减弱、止损止盈、价格/RSI 和风控告警。QQ 邮箱请使用 SMTP 授权码，不是登录密码。</div></div>`;
 
   html += `<div class="cfg-group pro-only"><h4>实盘（Gate API · 默认关闭）</h4><div class="cfg-grid">`;
   html += liveKeys.map((k) => {

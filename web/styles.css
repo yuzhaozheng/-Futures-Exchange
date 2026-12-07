@@ -417,6 +417,7 @@ button { font-family: inherit; }
 }
 .sig-side.long { color: var(--up); border-color: rgba(76,191,139,.45); background: var(--up-dim); box-shadow: inset 0 0 24px rgba(76,191,139,.08); }
 .sig-side.short { color: var(--down); border-color: rgba(224,97,79,.45); background: var(--down-dim); box-shadow: inset 0 0 24px rgba(224,97,79,.08); }
+.sig-side.weak { color: var(--gold); border-color: rgba(243,201,105,.4); background: rgba(243,201,105,.08); box-shadow: inset 0 0 24px rgba(243,201,105,.06); }
 .sig-score, .sig-conf { display: flex; flex-direction: column; gap: 2px; }
 .sig-score b { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .sig-conf b { font-size: 16px; font-weight: 650; color: var(--text-2); }

@@ -70,7 +70,10 @@ def test_snapshot_filter():
     feed = NewsFeed(DummyConfig())
     src = FeedSource("Test", "https://example.com/rss", "crypto_media", "media")
     feed._items = feed._parse_feed(src, RSS)
+    first_id = str(feed._items[0]["id"])
+    feed._translations[first_id] = {"title": "SEC 批准新的以太坊 ETF", "summary": "资金流入。"}
     eth = feed.snapshot(category="ETH")
+    assert eth["translations"][first_id]["title"].startswith("SEC")
     assert eth["count"] == 1
     high = feed.snapshot(min_impact=4)
     assert all(x["impact"] >= 4 for x in high["items"])

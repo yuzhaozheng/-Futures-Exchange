@@ -169,7 +169,9 @@ class NewsFeed:
         self._translations: dict[str, dict[str, str]] = {}
         self._bing_auth_data: dict[str, Any] = {}
         self._bing_lock = asyncio.Lock()
+        self._translate_lock = asyncio.Lock()
         self._task: Optional[asyncio.Task] = None
+        self._translate_task: Optional[asyncio.Task] = None
         self._lock = asyncio.Lock()
         self._last_refresh = 0.0
         self._last_error = ""
@@ -178,9 +180,11 @@ class NewsFeed:
         self._task = asyncio.create_task(self._loop(), name="news-feed")
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            self._task = None
+        for task in (self._task, self._translate_task):
+            if task:
+                task.cancel()
+        self._task = None
+        self._translate_task = None
 
     async def _loop(self) -> None:
         while True:
@@ -226,7 +230,29 @@ class NewsFeed:
             self._status = status
             self._last_refresh = now
             self._last_error = "; ".join(f"{k}: {v['error']}" for k, v in status.items() if not v["ok"])[:500]
+            self._schedule_translation_prewarm()
             return self.snapshot()
+
+    def _schedule_translation_prewarm(self) -> None:
+        cfg = self._cfg()
+        if not cfg.get("translate_enabled", True) or not self._items:
+            return
+        if self._translate_task and not self._translate_task.done():
+            return
+        limit = max(1, min(60, int(cfg.get("translate_max_items", 12))))
+        ids = [str(item.get("id")) for item in self._items[:limit] if item.get("id")]
+        if ids:
+            self._translate_task = asyncio.create_task(
+                self._prewarm_translations(ids), name="news-translate-prewarm"
+            )
+
+    async def _prewarm_translations(self, ids: list[str]) -> None:
+        try:
+            await self.translate_items(ids)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("资讯翻译预热失败: %s", exc)
 
     def snapshot(self, limit: int = 50, category: str = "", min_impact: float = 0.0) -> dict[str, Any]:
         items = self._items
@@ -234,8 +260,15 @@ class NewsFeed:
             items = [x for x in items if x.get("category") == category or category in (x.get("tags") or [])]
         if min_impact > 0:
             items = [x for x in items if float(x.get("impact") or 0) >= min_impact]
+        visible = items[: max(1, min(200, int(limit)))]
+        translations = {
+            str(item.get("id")): self._translations[str(item.get("id"))]
+            for item in visible
+            if item.get("id") and str(item.get("id")) in self._translations
+        }
         return {
-            "items": items[: max(1, min(200, int(limit)))],
+            "items": visible,
+            "translations": translations,
             "count": len(items),
             "last_refresh": int(self._last_refresh) if self._last_refresh else 0,
             "last_error": self._last_error,
@@ -243,6 +276,10 @@ class NewsFeed:
         }
 
     async def translate_items(self, ids: list[str]) -> dict[str, Any]:
+        async with self._translate_lock:
+            return await self._translate_items_locked(ids)
+
+    async def _translate_items_locked(self, ids: list[str]) -> dict[str, Any]:
         cfg = self._cfg()
         if not cfg.get("translate_enabled", True):
             return {"ok": False, "error": "资讯翻译未启用", "translations": {}}
