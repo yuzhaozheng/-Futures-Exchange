@@ -140,17 +140,25 @@ class Notifier:
             except Exception:  # noqa: BLE001
                 log.exception("邮件通知发送失败")
 
+    @staticmethod
+    def _kind_title(kind: str, message: str = "") -> str:
+        if kind == "mtf_action":
+            return "可操作提醒"
+        if kind == "mtf_invalidation":
+            return "操作失效"
+        if kind == "mtf_risk":
+            return "风险提示：暂不追单"
+        if kind == "mtf_data":
+            return "行情恢复" if "恢复" in message else "行情异常：暂不操作"
+        if kind == "mtf_watch":
+            return "观察区提醒"
+        return ""
+
     def _text(self, alert: dict[str, Any]) -> tuple[str, str]:
         level = alert.get("level", "info")
         kind = str(alert.get("kind") or "")
         symbol = str(self.market.symbol or "ETH_USDT")
-        kind_title = {
-            "mtf_action": "多周期可操作",
-            "mtf_watch": "多周期观察区",
-            "mtf_invalidation": "多周期操作失效",
-            "mtf_risk": "多周期风险",
-            "mtf_data": "多周期行情异常",
-        }.get(kind)
+        kind_title = self._kind_title(kind, str(alert.get("message") or ""))
         title = f"{symbol} {kind_title or TITLES.get(level, '策略提示')}"
         price = float(self.market.last_price or 0)
         ts = time.strftime("%m-%d %H:%M:%S", time.localtime(int(alert.get("ts") or time.time())))
@@ -366,16 +374,13 @@ class Notifier:
     def _alert_email_text(self, alert: dict[str, Any]) -> tuple[str, str]:
         level = str(alert.get("level") or "info")
         kind = str(alert.get("kind") or "alert")
-        kind_text = {
+        kind_text = self._kind_title(kind, str(alert.get("message") or "")) or {
             "trade": "成交", "risk": "风控", "price": "价格", "rsi": "RSI",
-            "mtf_action": "多周期可操作", "mtf_watch": "多周期观察区",
-            "mtf_invalidation": "多周期操作失效", "mtf_risk": "多周期风险",
-            "mtf_data": "多周期行情异常",
-        }.get(kind, "告警")
+        }.get(kind, "提醒")
         symbol = str(self.market.symbol or "ETH_USDT")
         price = float(self.market.last_price or 0)
         ts = self._fmt_timestamp(alert.get("ts") or time.time())
-        subject = f"[{symbol}] {TITLES.get(level, '操作提醒')}：{kind_text}"
+        subject = f"[{symbol}] {kind_text}"
         body = "\n".join([
             str(alert.get("message") or ""),
             "",

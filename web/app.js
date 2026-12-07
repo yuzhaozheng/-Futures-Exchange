@@ -1672,6 +1672,7 @@ const CFG_LABELS = {
   "engine.mtf.risk_atr_lookback": "风险 ATR 回看根数", "engine.mtf.risk_atr_spike": "风险 ATR 放大倍数",
   "engine.mtf.risk_veto": "15m 风险否决操作",
   "engine.mtf.risk_cooldown_sec": "15m 风险冷却（秒）", "engine.mtf.stale_repeat_sec": "行情异常重复（秒）",
+  "engine.mtf.stale_after_sec": "行情延迟确认（秒）", "engine.mtf.recovery_confirm_sec": "恢复确认（秒）",
   "notify.events.watch": "通知观察区", "notify.events.actionable": "通知可操作",
   "notify.events.invalidated": "通知失效", "notify.events.risk": "通知 15m 风险",
   "notify.events.data_stale": "通知行情异常",
@@ -1755,7 +1756,8 @@ function renderSettings() {
     "require_confirmation_for_trade", "confirmation_bars", "zone_atr", "exit_atr",
     "bias_adx_min", "min_provisional_bars", "watch_timeout_bars", "cooldown_bars",
     "failed_action_cooldown_bars", "failed_action_window_hours", "max_action_failures",
-    "risk_atr_lookback", "risk_atr_spike", "risk_veto", "risk_cooldown_sec", "stale_repeat_sec"];
+    "risk_atr_lookback", "risk_atr_spike", "risk_veto", "risk_cooldown_sec",
+    "stale_after_sec", "recovery_confirm_sec", "stale_repeat_sec"];
   html += `<div class="cfg-group pro-only"><h4>多周期状态机</h4><div class="cfg-grid">`;
   html += mtfKeys.map((k) => fieldHtml(`engine.mtf.${k}`, cfg.engine.mtf?.[k] ?? "")).join("");
   html += `</div><div class="hint" style="padding-top:8px">4h 定方向，1h 确认，15m 只做风险提示。默认只影响通知；开启“1h 确认约束交易”前请先跑影子验证。</div></div>`;

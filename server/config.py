@@ -52,7 +52,9 @@ DEFAULTS: dict[str, Any] = {
             "risk_atr_spike": 1.8,
             "risk_veto": False,
             "risk_cooldown_sec": 1800,
-            "stale_repeat_sec": 1800,
+            "stale_after_sec": 30,
+            "recovery_confirm_sec": 30,
+            "stale_repeat_sec": 3600,
         },
     },
     # 各子策略参数与权重（权重会自动归一化）
@@ -224,7 +226,9 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     mtf["risk_atr_spike"] = _num(mtf.get("risk_atr_spike"), 1.0, 5.0, 1.8)
     mtf["risk_veto"] = bool(mtf.get("risk_veto", False))
     mtf["risk_cooldown_sec"] = int(_num(mtf.get("risk_cooldown_sec"), 60, 86400, 1800))
-    mtf["stale_repeat_sec"] = int(_num(mtf.get("stale_repeat_sec"), 60, 86400, 1800))
+    mtf["stale_after_sec"] = int(_num(mtf.get("stale_after_sec"), 10, 600, 30))
+    mtf["recovery_confirm_sec"] = int(_num(mtf.get("recovery_confirm_sec"), 10, 600, 30))
+    mtf["stale_repeat_sec"] = int(_num(mtf.get("stale_repeat_sec"), 300, 86400, 3600))
 
     for key, params in cfg["strategies"].items():
         params["enabled"] = bool(params.get("enabled", True))

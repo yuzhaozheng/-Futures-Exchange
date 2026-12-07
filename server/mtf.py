@@ -95,7 +95,11 @@ def new_state(symbol: str = "", cfg: Optional[dict[str, Any]] = None) -> dict[st
         "last_risk_key": "",
         "last_risk_at": 0,
         "data_stale": False,
+        "health_state": "OK",
+        "stale_pending_since": 0,
+        "stable_since": 0,
         "last_stale_at": 0,
+        "last_recovery_at": 0,
     }
 
 
@@ -390,18 +394,46 @@ def _event(
     confirm = confirm or {}
     risk = risk or {}
     side = str(state.get("zone_side") or bias.get("side") or "FLAT")
+    bias_side = str(bias.get("side") or "FLAT")
+    confirm_side = str(confirm.get("side") or "FLAT")
     bias_tag = "临时4h" if bias.get("provisional") else "4h"
-    lines = [reason, ""]
-    lines.append(f"{bias_tag} Bias：{_side_text(bias.get('side'))}（ADX {_f(bias.get('adx'), 1)}）")
+
+    if event_type == "ACTIONABLE":
+        conclusion = "可进入操作观察"
+        advice = "按 4h 方向执行，仓位和止损先按风控；继续关注 15m 是否出现反向风险。"
+    elif event_type == "INVALIDATED":
+        conclusion = "本次操作计划失效"
+        advice = "取消新的开仓计划；已有仓位先检查止损，等待冷却结束后再观察。"
+    elif event_type == "RISK":
+        conclusion = "暂不追单"
+        if risk.get("key") == "near_stop":
+            advice = "已有仓位接近止损，先检查止损单；空仓不要补单。"
+        elif bias_side == "SHORT" and confirm_side == "LONG":
+            advice = "4h 仍是空头结构，1h 的反弹只算逆势波动；暂不做多，已有空单注意反弹风险。"
+        elif bias_side == "LONG" and confirm_side == "SHORT":
+            advice = "4h 仍是多头结构，1h 的回调只算逆势波动；暂不做空，已有多单注意回落风险。"
+        else:
+            advice = "波动或反向动能偏强，先减少追单；已有仓位收紧止损。"
+    else:
+        conclusion = "观察中，暂不操作"
+        advice = "4h 方向已经出现，但 1h 还没有同向确认；等待下一根 1h 收盘再判断。"
+
+    lines = [
+        f"【结论】{conclusion}",
+        f"【建议】{advice}",
+        "",
+        f"【触发原因】{reason}",
+        f"{bias_tag} Bias：{_side_text(bias_side)}（ADX {_f(bias.get('adx'), 1)}）",
+    ]
     if bias.get("provisional"):
         lines.append(f"临时 4h：{int(bias.get('complete_1h_bars') or 0)}/4 根 1h 已收盘，仅用于预警")
-    lines.append(f"1h 确认：{_side_text(confirm.get('side'))}，评分 {_f(confirm.get('score'), 1)}，"
+    lines.append(f"1h 确认：{_side_text(confirm_side)}，评分 {_f(confirm.get('score'), 1)}，"
                  f"{'已确认' if confirm.get('confirmed') else '未确认'}")
     if risk.get("active"):
         lines.append(f"15m 风险：{risk.get('reason') or '风险事件'}")
     else:
         lines.append("15m 风险：正常")
-    lines.append(f"状态：{event_type} / Zone #{int(state.get('zone_id') or 0)}")
+    lines.append(f"当前状态：{event_type} / Zone #{int(state.get('zone_id') or 0)}")
     lines.append(f"价格：{_f(price or bias.get('price'))}")
     message = "\n".join(lines)
     return {
@@ -544,12 +576,15 @@ def transition(
         else:
             new_state_name = "IDLE"
 
-    # 风险提示不改变机会状态；同一风险在冷却期内不重复发送。
+    # 风险提示不改变机会状态。
+    # 同一种风险在一个持续区间内只提醒一次；风险消失后再次出现，才允许重新提醒。
+    if risk and not risk.get("active"):
+        state["last_risk_key"] = ""
     if event is None and risk and risk.get("active") and new_state_name in ("WATCH", "ACTIONABLE", "HOLD"):
         risk_key = str(risk.get("key") or "risk")
         cooldown = max(60.0, _num(m.get("risk_cooldown_sec"), 1800.0))
         last_at = _num(state.get("last_risk_at"))
-        if risk_key != state.get("last_risk_key") or now - last_at >= cooldown:
+        if risk_key != state.get("last_risk_key") and (last_at <= 0 or now - last_at >= cooldown):
             zone_id = int(state.get("zone_id") or 0)
             bucket = int(now // cooldown)
             state["last_risk_key"] = risk_key
@@ -573,7 +608,6 @@ def transition(
         event["zone_id"] = int(state.get("zone_id") or 0)
     return state, event
 
-
 def health_transition(
     prev: dict[str, Any],
     *,
@@ -583,42 +617,109 @@ def health_transition(
     cfg: dict[str, Any],
     status: Optional[dict[str, Any]] = None,
 ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
-    """行情延迟/恢复事件；不改变机会状态。"""
+    """行情延迟/恢复状态机。
+
+    - 短暂抖动不通知；
+    - 延迟超过 stale_after_sec 才进入 STALE；
+    - 恢复稳定 recovery_confirm_sec 后才发一次恢复；
+    - 同一个异常区间内最多按 stale_repeat_sec 重复一次。
+    """
     state = copy.deepcopy(prev or new_state(symbol, cfg))
     state["symbol"] = str(symbol or state.get("symbol") or "")
     m = _mtf_cfg(cfg)
-    repeat = max(60.0, _num(m.get("stale_repeat_sec"), 1800.0))
-    last_at = _num(state.get("last_stale_at"))
-    event = None
+    stale_after = max(10.0, _num(m.get("stale_after_sec"), 30.0))
+    recovery_confirm = max(10.0, _num(m.get("recovery_confirm_sec"), 30.0))
+    repeat = max(300.0, _num(m.get("stale_repeat_sec"), 3600.0))
+    now = float(now_ts)
+    health = str(state.get("health_state") or ("STALE" if state.get("data_stale") else "OK"))
+    last_stale = _num(state.get("last_stale_at"))
+    event: Optional[dict[str, Any]] = None
+
+    details = ""
+    if status:
+        details = f"WS {status.get('ws')}，最后行情 {status.get('age_sec')} 秒前"
+
     if stale:
-        if not state.get("data_stale") or now_ts - last_at >= repeat:
-            state["data_stale"] = True
-            state["last_stale_at"] = now_ts
-            details = ""
-            if status:
-                details = f"（WS {status.get('ws')}, 行情年龄 {status.get('age_sec')} 秒）"
+        state["stable_since"] = 0
+        if health == "STALE":
+            # 长时间未恢复时最多每小时重复一次。
+            if repeat > 0 and now - last_stale >= repeat:
+                state["last_stale_at"] = now
+                event = {
+                    "ts": int(now),
+                    "event_type": "DATA_STALE",
+                    "level": "risk",
+                    "kind": "mtf_data",
+                    "message": (
+                        "暂不操作：行情数据仍然延迟\n\n"
+                        f"行情状态：{details or '行情连接异常'}\n"
+                        "建议：先检查网络或交易所连接；恢复稳定 30 秒后会再通知一次。"
+                    ),
+                    "dedupe_key": f"{state['symbol']}|mtf|v{STATE_VERSION}|data|stale|{int(now)}",
+                    "state": state.get("state") or "IDLE",
+                    "zone_id": int(state.get("zone_id") or 0),
+                    "bar_time": int(now),
+                }
+        else:
+            pending = _num(state.get("stale_pending_since"))
+            if pending <= 0:
+                pending = now
+                state["stale_pending_since"] = pending
+                state["health_state"] = "PENDING_STALE"
+            if now - pending >= stale_after:
+                state["health_state"] = "STALE"
+                state["data_stale"] = True
+                state["last_stale_at"] = now
+                event = {
+                    "ts": int(now),
+                    "event_type": "DATA_STALE",
+                    "level": "risk",
+                    "kind": "mtf_data",
+                    "message": (
+                        f"暂不操作：行情数据延迟超过 {int(stale_after)} 秒\n\n"
+                        f"行情状态：{details or '行情连接异常'}\n"
+                        "建议：先检查网络或交易所连接；恢复稳定 30 秒后会再通知一次。"
+                    ),
+                    "dedupe_key": f"{state['symbol']}|mtf|v{STATE_VERSION}|data|stale|{int(now)}",
+                    "state": state.get("state") or "IDLE",
+                    "zone_id": int(state.get("zone_id") or 0),
+                    "bar_time": int(now),
+                }
+            else:
+                state["health_state"] = "PENDING_STALE"
+    elif health == "STALE":
+        stable = _num(state.get("stable_since"))
+        if stable <= 0:
+            stable = now
+            state["stable_since"] = stable
+        if now - stable >= recovery_confirm:
+            state["health_state"] = "OK"
+            state["data_stale"] = False
+            state["last_recovery_at"] = now
+            state["stale_pending_since"] = 0
+            state["stable_since"] = 0
             event = {
-                "ts": int(now_ts),
-                "event_type": "DATA_STALE",
-                "level": "risk",
+                "ts": int(now),
+                "event_type": "DATA_RECOVERED",
+                "level": "info",
                 "kind": "mtf_data",
-                "message": f"行情数据异常或延迟{details}，多周期通知暂停升级为可操作。",
-                "dedupe_key": f"{state['symbol']}|mtf|v{STATE_VERSION}|data|stale|{int(now_ts // repeat)}",
+                "message": (
+                    "行情已恢复，状态机继续运行\n\n"
+                    "建议：等待下一根 1h 收盘重新确认；行情恢复本身不会立即产生操作信号。\n"
+                    f"行情状态：{details or '连接正常'}"
+                ),
+                "dedupe_key": f"{state['symbol']}|mtf|v{STATE_VERSION}|data|recovered|{int(now)}",
                 "state": state.get("state") or "IDLE",
                 "zone_id": int(state.get("zone_id") or 0),
-                "bar_time": int(now_ts),
+                "bar_time": int(now),
             }
-    elif state.get("data_stale"):
+        else:
+            state["health_state"] = "STALE"
+    else:
+        # PENDING_STALE 在确认前恢复：直接取消，不发恢复通知。
+        state["health_state"] = "OK"
         state["data_stale"] = False
-        event = {
-            "ts": int(now_ts),
-            "event_type": "DATA_RECOVERED",
-            "level": "info",
-            "kind": "mtf_data",
-            "message": "行情数据已恢复，多周期状态机继续运行。",
-            "dedupe_key": f"{state['symbol']}|mtf|v{STATE_VERSION}|data|recovered|{int(last_at)}",
-            "state": state.get("state") or "IDLE",
-            "zone_id": int(state.get("zone_id") or 0),
-            "bar_time": int(now_ts),
-        }
+        state["stale_pending_since"] = 0
+        state["stable_since"] = 0
+
     return state, event

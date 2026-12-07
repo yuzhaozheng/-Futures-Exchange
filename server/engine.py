@@ -443,10 +443,11 @@ class Engine:
             cfg=cfg, status=status,
         )
         self.mtf_state = new_state
-        changed = (
-            bool(new_state.get("data_stale")) != bool(before.get("data_stale"))
-            or _num(new_state.get("last_stale_at")) != _num(before.get("last_stale_at"))
+        changed_keys = (
+            "data_stale", "health_state", "stale_pending_since",
+            "stable_since", "last_stale_at", "last_recovery_at",
         )
+        changed = any(new_state.get(k) != before.get(k) for k in changed_keys)
         if changed or event:
             self._persist_mtf_state()
         if event and self._mtf_primed:

@@ -142,13 +142,18 @@ def test_risk_cooldown():
     last = event["ts"]
 
     state, event = mtf.transition(state, bias=None, confirm=q_flat, risk=risk(True, "atr_spike"),
-                                  cfg=c, now_ts=last + 60, price=100.0)
+                                  cfg=c, now_ts=last + 1801, price=100.0)
     assert event is None
 
+    # 风险消失后再次出现，才允许重新提醒。
+    state, event = mtf.transition(state, bias=None, confirm=q_flat, risk=risk(False),
+                                  cfg=c, now_ts=last + 2000, price=100.0)
+    assert event is None
     state, event = mtf.transition(state, bias=None, confirm=q_flat, risk=risk(True, "atr_spike"),
-                                  cfg=c, now_ts=last + 1801, price=100.0)
+                                  cfg=c, now_ts=last + 4001, price=100.0)
     assert event and event["event_type"] == "RISK"
-    print("risk cooldown OK")
+    assert "【结论】暂不追单" in event["message"]
+    print("risk episode cooldown OK")
 
 
 def test_health_transition():
@@ -158,12 +163,32 @@ def test_health_transition():
         state, stale=True, now_ts=1_000_000, symbol="ETH_USDT", cfg=c,
         status={"ws": False, "age_sec": 20},
     )
-    assert event and event["event_type"] == "DATA_STALE"
+    assert event is None
+    assert state["health_state"] == "PENDING_STALE"
+
     state, event = mtf.health_transition(
-        state, stale=False, now_ts=1_000_100, symbol="ETH_USDT", cfg=c,
-        status={"ws": True, "age_sec": 0},
+        state, stale=True, now_ts=1_000_031, symbol="ETH_USDT", cfg=c,
+        status={"ws": False, "age_sec": 50},
+    )
+    assert event and event["event_type"] == "DATA_STALE"
+    assert "暂不操作" in event["message"]
+
+    # 恢复必须稳定一段时间才通知，短暂恢复不重复发消息。
+    state, event = mtf.health_transition(
+        state, stale=False, now_ts=1_000_040, symbol="ETH_USDT", cfg=c,
+        status={"ws": True, "age_sec": 1},
+    )
+    assert event is None
+    state, event = mtf.health_transition(
+        state, stale=False, now_ts=1_000_071, symbol="ETH_USDT", cfg=c,
+        status={"ws": True, "age_sec": 1},
     )
     assert event and event["event_type"] == "DATA_RECOVERED"
+    state, event = mtf.health_transition(
+        state, stale=False, now_ts=1_000_100, symbol="ETH_USDT", cfg=c,
+        status={"ws": True, "age_sec": 1},
+    )
+    assert event is None
     print("health transition OK")
 
 
