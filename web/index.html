@@ -1,12 +1,23 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>ETH 监控 · 策略台 | Gate USDT 永续</title>
-<meta name="theme-color" content="#141008" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c8873f'/%3E%3Ctext x='16' y='23' font-size='19' font-family='Georgia,serif' text-anchor='middle' fill='%232a1706'%3E%CE%9E%3C/text%3E%3C/svg%3E" />
+<meta name="theme-color" content="#0B0B0C" id="themeColor" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230066CC'/%3E%3Ctext x='16' y='23' font-size='19' font-family='Georgia,serif' text-anchor='middle' fill='%23ffffff'%3E%CE%9E%3C/text%3E%3C/svg%3E" />
+<script>
+/* 首屏决定外观：跟随系统，用户切换后记住 */
+(function () {
+  try {
+    var saved = localStorage.getItem("eth.theme");
+    var prefer = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = (saved === "dark" || saved === "light") ? saved : prefer;
+  } catch (e) { document.documentElement.dataset.theme = "dark"; }
+})();
+</script>
 <link rel="stylesheet" href="/static/styles.css?v=20261207-1" />
+<link rel="stylesheet" href="/static/apple.css?v=20261207-4" />
 </head>
 <body>
 
@@ -48,6 +59,11 @@
       <button data-mode="pro">专业模式</button>
     </div>
     <div class="clock" id="clock">--:--:--</div>
+    <button class="btn ghost small theme-btn" id="btnTheme" type="button" aria-label="深色外观" aria-pressed="false" title="切换浅色 / 深色外观">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.6 8.6 0 0 1 9.4 4a6.9 6.9 0 1 0 10.6 10.6z"/></svg>
+    </button>
+    <a class="btn ghost small design-link" href="/showcase" title="Apple 设计语言演示" aria-label="打开 Apple 设计语言演示页">设计</a>
     <button class="btn ghost small" id="btnHelp" title="名词解释 / 新手引导" aria-label="名词解释与新手引导">?</button>
     <button class="btn ghost small" id="btnSettings">设置</button>
   </div>
@@ -74,10 +90,10 @@
     <div id="mainChart" class="chart" role="img" aria-label="ETH 永续 K 线图，含均线、成交量与 MACD 副图"></div>
       <p class="sr-only" id="chartSummary" aria-live="polite"></p>
     <div class="chart-legend" id="chartLegend">
-      <span class="lg"><i style="background:#f0c46a"></i>EMA 快线</span>
-      <span class="lg"><i style="background:#d08a5f"></i>EMA 慢线</span>
-      <span class="lg"><i style="background:#b9a7c9"></i>EMA200</span>
-      <span class="lg"><i style="background:#8a725a"></i>BOLL</span>
+      <span class="lg"><i style="background:var(--chart-ema-fast)"></i>EMA 快线</span>
+      <span class="lg"><i style="background:var(--chart-ema-slow)"></i>EMA 慢线</span>
+      <span class="lg"><i style="background:var(--chart-ema200)"></i>EMA200</span>
+      <span class="lg"><i style="background:var(--chart-boll)"></i>BOLL</span>
       <span class="lg"><i class="tri up"></i>开多 / 平空</span>
       <span class="lg"><i class="tri down"></i>开空 / 平多</span>
       <span class="muted small" id="legendMeta"></span>
@@ -430,6 +446,7 @@
 
 <footer class="foot">
   仅用于研究与教学，不构成任何投资建议。实盘交易请在 Gate 官方核实接口权限与风控，自行承担全部风险。
+  <a class="foot-link" href="/showcase">设计语言 · Design Language</a>
 </footer>
 
 <div class="modal" id="settingsModal">
@@ -553,7 +570,7 @@
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
 <script src="/static/vendor/echarts.min.js"></script>
-<script src="/static/app.js?v=20261207-1"></script>
+<script src="/static/app.js?v=20261207-4"></script>
 <script src="/static/validation.js?v=20261207-1"></script>
 </body>
 </html>

@@ -38,6 +38,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("app")
 logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("argostranslate").setLevel(logging.WARNING)
 
 WEB_DIR = ROOT / "web"
 
@@ -810,6 +811,25 @@ async def ws_endpoint(websocket: WebSocket) -> None:
         send_task.cancel()
 
 
+@app.get("/api/showcase/series")
+async def showcase_series(interval: str = "1h", limit: int = 96) -> dict[str, Any]:
+    """设计演示页的轻量走势数据。
+
+    只读取内存中的 K 线，不切换 engine/market 的活动周期，也不触发网络请求。
+    数据不足时返回空数组，由前端显示占位符，而不是伪造曲线。
+    """
+    if interval not in INTERVALS:
+        raise HTTPException(400, f"不支持的周期 {interval}")
+    limit = max(2, min(400, int(limit)))
+    rows = market.all_candles(interval)[-limit:]
+    return {
+        "interval": interval,
+        "symbol": market.symbol,
+        "price": market.last_price,
+        "points": [round(float(c["c"]), 2) for c in rows if c.get("c") is not None],
+    }
+
+
 @app.exception_handler(PaperError)
 async def paper_error_handler(_request, exc: PaperError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"ok": False, "error": str(exc)})
@@ -825,6 +845,15 @@ async def index() -> Any:
     if not idx.exists():
         return JSONResponse({"error": "前端文件缺失"}, status_code=500)
     return FileResponse(str(idx))
+
+
+@app.get("/showcase")
+async def showcase() -> Any:
+    """Apple 设计语言演示页（纯静态，无服务端状态）。"""
+    page = WEB_DIR / "showcase.html"
+    if not page.exists():
+        return JSONResponse({"error": "showcase 文件缺失"}, status_code=500)
+    return FileResponse(str(page))
 
 
 if __name__ == "__main__":

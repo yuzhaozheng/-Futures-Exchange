@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-motion="normal">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>设计语言 · ETH 监控策略台</title>
+<meta name="description" content="ETH 永续策略台的 Apple Human Interface Guidelines 设计语言演示：排版、颜色、按钮、卡片、表单、菜单、弹窗与动效。" />
+<meta name="theme-color" content="#F5F5F7" />
+<script>
+/* 在样式加载前决定外观，避免闪烁。默认跟随系统，用户选择后记住。 */
+(function () {
+  try {
+    var saved = localStorage.getItem("sig-showcase-theme");
+    var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.dataset.theme = saved || (dark ? "dark" : "light");
+    document.documentElement.dataset.motion = localStorage.getItem("sig-showcase-motion") || "normal";
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="/static/showcase.css?v=20261207-1" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231D1D1F'/%3E%3Cpath d='M16 6l7 9.2-7 10.8-7-10.8z' fill='none' stroke='%236CB4FF' stroke-width='1.8'/%3E%3C/svg%3E" />
+</head>
+<body>
+
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-diamond" viewBox="0 0 24 24"><path d="M12 2.6 19 11.4 12 21.4 5 11.4z"/><path d="M5 11.4h14"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9.5 6.5 15 12l-5.5 5.5"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6.5 9.5 12 15l5.5-5.5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.1M12 19.3v2.1M2.6 12h2.1M19.3 12h2.1M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.6A8.6 8.6 0 0 1 9.4 4a6.9 6.9 0 1 0 10.6 10.6z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9.5 9.5M18 14.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8.4a6 6 0 1 0-12 0c0 6.6-2.6 7.4-2.6 8.6h17.2c0-1.2-2.6-2-2.6-8.6"/><path d="M9.8 20.5a2.3 2.3 0 0 0 4.4 0"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19.5V4.5M4 19.5h16"/><path d="M7.5 15.5l3.5-4.5 2.8 2.6 4.7-6.1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.8"/><path d="M19.8 19.8l-4.1-4.1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-xmark" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3.5M8 7l4-3.5L16 7M4.5 14v5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 13h9.2l.9-13M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8.2v.1"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M5.5 15.5h-1a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l4.5-1L20 7.5l-3-3L5.5 16z"/><path d="M14.5 5.5l3 3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4.5v6h-6"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9 4.5v15"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+  </defs>
+</svg>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="策略台设计语言，回到顶部">
+      <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-diamond"/></svg></span>
+      <span class="brand-text"><strong>策略台</strong><span>Design Language</span></span>
+    </a>
+
+    <nav class="nav-links" aria-label="页面章节">
+      <a href="#compare" data-nav>对比</a>
+      <a href="#type" data-nav>排版</a>
+      <a href="#color" data-nav>颜色</a>
+      <a href="#components" data-nav>组件</a>
+      <a href="#craft" data-nav>细节</a>
+    </nav>
+
+    <div class="nav-actions">
+      <div class="seg seg--nav" id="navCompare" aria-label="切换对比版本">
+        <span class="seg-pill" aria-hidden="true"></span>
+        <button type="button" data-value="before">优化前</button>
+        <button type="button" data-value="after">优化后</button>
+      </div>
+      <button class="icon-btn theme-btn" id="themeBtn" type="button" aria-label="深色外观" aria-pressed="false">
+        <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <button class="icon-btn nav-menu-btn" id="navMenuBtn" type="button" aria-label="打开章节菜单" aria-expanded="false" aria-controls="navSheet">
+        <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="nav-sheet" id="navSheet" hidden>
+    <a href="#compare" data-nav-sheet>对比 <span>优化前 / 优化后</span></a>
+    <a href="#type" data-nav-sheet>排版 <span>字阶与行长</span></a>
+    <a href="#color" data-nav-sheet>颜色 <span>语义色板</span></a>
+    <a href="#components" data-nav-sheet>组件 <span>按钮 · 卡片 · 表单 · 菜单</span></a>
+    <a href="#craft" data-nav-sheet>细节 <span>间距 · 圆角 · 阴影 · 动效</span></a>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- 01 · Hero -->
+  <section class="hero wrap" id="top">
+    <div class="hero-copy">
+      <p class="eyebrow">ETH 永续 · 设计语言 2.0</p>
+      <h1 class="display">安静的表层，<br />精确的内核。</h1>
+      <p class="lead">一套为高频监控而生的界面语言：留白让数据呼吸，层级让信号自己浮上来。每一个像素都服务于判断，而不是装饰。</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#type">浏览设计规范 <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>
+        <button class="btn btn-tinted" type="button" data-open="sheetDemo">打开弹窗演示</button>
+      </div>
+      <ul class="hero-meta">
+        <li>浅色 / 深色双外观</li>
+        <li>44pt 触控目标</li>
+        <li>全键盘可达</li>
+      </ul>
+    </div>
+
+    <div class="hero-visual">
+      <article class="lens" id="heroLens" aria-label="ETH 永续实时信号面板">
+        <header class="lens-head">
+          <div class="pair"><span class="pair-diamond"><svg class="icon" aria-hidden="true"><use href="#i-diamond"/></svg></span><b>ETH / USDT</b><span class="chip-soft">永续 · 1H</span></div>
+          <span class="live" id="heroLive"><i aria-hidden="true"></i>实时</span>
+        </header>
+
+        <div class="lens-main">
+          <div class="lens-price">
+            <span class="price" id="heroPrice">--</span>
+            <span class="price-change" id="heroChange"><span>--</span><span class="muted">24h</span></span>
+          </div>
+          <div class="gauge" id="heroGauge" role="img" aria-label="信号评分，等待数据">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="gauge-track" cx="60" cy="60" r="50"></circle>
+              <circle class="gauge-arc" id="gaugeArc" cx="60" cy="60" r="50"></circle>
+            </svg>
+            <div class="gauge-label"><b id="heroScore">--</b><span>信号评分</span></div>
+          </div>
+        </div>
+
+        <div class="spark">
+          <svg id="spark" viewBox="0 0 520 120" preserveAspectRatio="none" role="img" aria-label="ETH 一小时收盘价走势">
+            <defs>
+              <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--signal)" stop-opacity=".22"></stop>
+                <stop offset="1" stop-color="var(--signal)" stop-opacity="0"></stop>
+              </linearGradient>
+            </defs>
+            <path id="sparkArea" fill="url(#sparkFill)"></path>
+            <path id="sparkLine" fill="none" stroke="var(--signal)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"></path>
+          </svg>
+          <div class="spark-meta"><span>1H 收盘 · 最近 96 根</span><span id="sparkEnd">--</span></div>
+        </div>
+
+        <div class="lens-stats">
+          <div><span>信号状态</span><b id="heroRegime">--</b></div>
+          <div><span>触发阈值</span><b id="heroThreshold">38.0</b></div>
+          <div><span>资讯条目</span><b id="heroNews">--</b></div>
+        </div>
+
+        <footer class="lens-foot">
+          <span id="heroUpdated">正在连接本机行情…</span>
+          <span class="kbd-hint">按 <kbd>R</kbd> 刷新</span>
+        </footer>
+      </article>
+      <p class="caption">价格与信号来自本机 <code>/api/health</code>、<code>/api/signals</code>，走势为本机 1H K 线。断线时显示占位符，不伪造数据。</p>
+    </div>
+  </section>
+
+  <!-- 02 · Before / After -->
+  <section class="section wrap" id="compare">
+    <header class="section-head">
+      <div>
+        <p class="eyebrow">Comparison</p>
+        <h2 class="title-1">同一块面板，两种做法。</h2>
+        <p class="section-sub">左边是常见的后台默认样式，右边是同一内容按 Apple HIG 重排后的版本。两版都能真实交互。切换只改变呈现，不改变数据。</p>
+      </div>
+      <div class="seg" id="compareSeg" aria-label="切换优化前与优化后">
+        <span class="seg-pill" aria-hidden="true"></span>
+        <button type="button" data-value="before">优化前</button>
+        <button type="button" data-value="after">优化后</button>
+      </div>
+    </header>
+
+    <div class="compare-grid">
+      <div class="compare-board" id="compareBoard" data-compare="after">
+        <!-- Before -->
+        <div class="ba ba--before" data-mode="before" aria-hidden="true">
+          <div class="ba-panel">
+            <div class="ba-row">
+              <span class="ba-title">ETH/USDT 策略面板</span>
+              <span class="ba-badge">NEW</span>
+              <span class="ba-x" aria-hidden="true" data-toast="优化前：关闭（演示）">×</span>
+            </div>
+            <div class="ba-price">1472.5</div>
+            <div class="ba-meta">24.4 / 38.0 / FLAT</div>
+            <div class="ba-table">
+              <div><span>信号评分</span><b>24.4</b></div>
+              <div><span>触发阈值</span><b>38.0</b></div>
+              <div><span>当前状态</span><b>观望</b></div>
+            </div>
+            <div class="ba-actions">
+              <button type="button" class="b-before" data-toast="优化前：提交（演示）">提交</button>
+              <button type="button" class="b-before" data-toast="优化前：取消（演示）">取消</button>
+              <button type="button" class="b-before" data-toast="优化前：更多（演示）">更多</button>
+            </div>
+            <label class="ba-switch"><input type="checkbox" data-ba-switch> 自动提醒 <span class="ba-switch-state">关</span></label>
+          </div>
+        </div>
+
+        <!-- After -->
+        <div class="ba ba--after" data-mode="after">
+          <article class="demo-card">
+            <header class="demo-head">
+              <div>
+                <p class="demo-eyebrow">ETH / USDT · 4H</p>
+                <h3 class="title-3">趋势跟踪</h3>
+              </div>
+              <span class="pill pill--warn">观望</span>
+            </header>
+            <div class="demo-price">1,472.50 <span class="up">+0.83%</span></div>
+            <div class="demo-stats">
+              <div><span>信号评分</span><b>24.4</b></div>
+              <div><span>触发阈值</span><b>38.0</b></div>
+              <div><span>资讯</span><b>120</b></div>
+            </div>
+            <div class="demo-actions">
+              <button class="btn btn-primary" type="button" data-toast="已打开信号详情（演示）">查看详情</button>
+              <button class="btn btn-plain" type="button" data-toast="平仓需要二次确认（演示）">平仓</button>
+            </div>
+            <div class="demo-divider"></div>
+            <div class="switch-row switch-row--compact">
+              <div class="switch-copy"><b>自动提醒</b><span>评分越过阈值时通知我。</span></div>
+              <label class="switch"><input type="checkbox" role="switch" data-ba-switch><span class="switch-track" aria-hidden="true"></span></label>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <aside class="diff" aria-label="优化前后差异">
+        <h3 class="headline">差异清单</h3>
+        <ol class="diff-list">
+          <li><span class="sev sev--critical">严重</span><p><b>对比度 2.2:1 → 5.1:1</b><br />10px 灰字落在浅灰底上，低于正文 4.5:1。</p></li>
+          <li><span class="sev sev--high">高</span><p><b>触控目标 24px → 44px</b><br />按钮与复选框过小，误触率高。</p></li>
+          <li><span class="sev sev--high">高</span><p><b>3 个同等主操作 → 1 个</b><br />提交、取消、更多同权重，用户要读三遍。</p></li>
+          <li><span class="sev sev--medium">中</span><p><b>间距 4/6/8 混用 → 4px 网格</b><br />同类元素间距不一致，扫读没有节奏。</p></li>
+          <li><span class="sev sev--medium">中</span><p><b>圆角 2px → 12/18px</b><br />圆角、边框、阴影各自为政。</p></li>
+          <li><span class="sev sev--low">低</span><p><b>焦点环 默认 1px → 2px + 3px</b><br />键盘用户需要清楚看到当前位置。</p></li>
+        </ol>
+        <p class="footnote">色板对比度由脚本按当前外观的实际色值计算；这里的 2.2:1 / 5.1:1 来自两侧示例的固定色值。「优化前」一栏是反面示例，故意保留低对比与紧凑目标，不用于生产界面。</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 03 · Typography -->
+  <section class="section wrap" id="type">
+    <header class="section-head">
+      <div>
+        <p class="eyebrow">Typography</p>
+        <h2 class="title-1">层级不是装饰，是导航。</h2>
+        <p class="section-sub">用系统字体栈，靠字号、字重与颜色建立层级；正文 17px 起，辅助信息不小于 11px。字距随字号收紧，数据使用等宽数字。</p>
+      </div>
+      <div class="seg" id="typeScaleSeg" aria-label="缩放示例字号">
+        <span class="seg-pill" aria-hidden="true"></span>
+        <button type="button" data-value="s">小</button>
+        <button type="button" data-value="m">默认</button>
+        <button type="button" data-value="l">大</button>
+      </div>
+    </header>
+
+    <div class="type-card">
+      <div class="type-specimen" id="typeSpecimen" data-scale="m">
+        <div class="type-row" style="--sample-size:34px">
+          <div class="type-sample" style="font-weight:600;letter-spacing:-.02em">信号浮出水面</div>
+          <div class="type-meta"><b>Large Title</b><span>34 / 41 · Semibold</span></div>
+        </div>
+        <div class="type-row" style="--sample-size:28px">
+          <div class="type-sample">让数据自己说话</div>
+          <div class="type-meta"><b>Title 1</b><span>28 / 34 · Regular</span></div>
+        </div>
+        <div class="type-row" style="--sample-size:22px">
+          <div class="type-sample">趋势 · 波动 · 仓位</div>
+          <div class="type-meta"><b>Title 2</b><span>22 / 28 · Regular</span></div>
+        </div>
+        <div class="type-row" style="--sample-size:17px">
+          <div class="type-sample" style="font-weight:600">信号评分 24.4，低于阈值 38.0</div>
+          <div class="type-meta"><b>Headline</b><span>17 / 22 · Semibold</span></div>
+        </div>
+        <div class="type-row" style="--sample-size:17px">
+          <div class="type-sample type-body">监控台的核心正文在这里。它应该在任何窗口宽度下都保持可读：行长不超过 68 个字符，行高 1.29，数字等宽对齐，中文与英文基线对齐。</div>
+          <div class="type-meta"><b>Body</b><span>17 / 22 · Regular</span></div>
+        </div>
+        <div class="type-row" style="--sample-size:13px">
+          <div class="type-sample">更新于 13:24:08 · 数据源 Gate</div>
+          <div class="type-meta"><b>Footnote</b><span>13 / 18 · Regular</span></div>
+        </div>
+        <div class="type-row" style="--sample-size:12px">
+          <div class="type-sample" style="text-transform:uppercase;letter-spacing:.08em;font-weight:600">Signal / Risk / Regime</div>
+          <div class="type-meta"><b>Caption</b><span>12 / 16 · Semibold</span></div>
+        </div>
+      </div>
+
+      <div class="type-notes">
+        <div class="note"><b>行长</b><p>正文最大 68ch，避免眼睛回扫时丢行。</p></div>
+        <div class="note"><b>数字</b><p><span class="tnum">1,472.50 · 10,082.94</span> 等宽数字让价格不跳动。</p></div>
+        <div class="note"><b>缩放</b><p>示例字号可放大到 1.18×，布局不截断；真实页面应跟随系统文字大小。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 · Color -->
+  <section class="section wrap" id="color">
+    <header class="section-head">
+      <div>
+        <p class="eyebrow">Color</p>
+        <h2 class="title-1">一个颜色只做一件事。</h2>
+        <p class="section-sub">蓝色只代表可操作，琥珀只代表行情数据，绿色与红色只代表方向。表面与文本各有明确角色；所有配对在浅色与深色下都按实际色值核算对比度。</p>
+      </div>
+      <button class="btn btn-secondary" type="button" id="copyAllBtn">复制全部令牌</button>
+    </header>
+
+    <div class="swatch-grid" id="swatchGrid">
+      <button class="swatch" type="button" data-copy="--accent-fill" data-fg="--on-accent" data-bg="--accent-fill">
+        <span class="swatch-chip" style="background: var(--accent-fill)"></span>
+        <span class="swatch-info"><b>Accent · 操作</b><span>主按钮底色</span><span class="swatch-hex">--accent-fill</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch" type="button" data-copy="--accent" data-fg="--accent" data-bg="--surface-1">
+        <span class="swatch-chip" style="background: var(--accent)"></span>
+        <span class="swatch-info"><b>Accent · 文字</b><span>链接、图标、焦点环</span><span class="swatch-hex">--accent</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch" type="button" data-copy="--signal" data-fg="--signal" data-bg="--surface-1">
+        <span class="swatch-chip" style="background: var(--signal)"></span>
+        <span class="swatch-info"><b>Signal · 数据</b><span>走势、仪表、评分</span><span class="swatch-hex">--signal</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch" type="button" data-copy="--up" data-fg="--up" data-bg="--surface-1">
+        <span class="swatch-chip" style="background: var(--up)"></span>
+        <span class="swatch-info"><b>Up · 上涨</b><span>正向变化与盈利</span><span class="swatch-hex">--up</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch" type="button" data-copy="--down" data-fg="--down" data-bg="--surface-1">
+        <span class="swatch-chip" style="background: var(--down)"></span>
+        <span class="swatch-info"><b>Down · 下跌</b><span>负向变化与亏损</span><span class="swatch-hex">--down</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch" type="button" data-copy="--label-1" data-fg="--label-1" data-bg="--surface-1">
+        <span class="swatch-chip" style="background: var(--label-1)"></span>
+        <span class="swatch-info"><b>Label · 主</b><span>标题与正文</span><span class="swatch-hex">--label-1</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch" type="button" data-copy="--label-2" data-fg="--label-2" data-bg="--surface-1">
+        <span class="swatch-chip" style="background: var(--label-2)"></span>
+        <span class="swatch-info"><b>Label · 次</b><span>说明与辅助信息</span><span class="swatch-hex">--label-2</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch" type="button" data-copy="--label-3" data-fg="--label-3" data-bg="--surface-1">
+        <span class="swatch-chip" style="background: var(--label-3)"></span>
+        <span class="swatch-info"><b>Label · 三级</b><span>占位符与元信息</span><span class="swatch-hex">--label-3</span></span>
+        <span class="ratio" data-ratio>…</span>
+      </button>
+      <button class="swatch swatch--surface" type="button" data-copy="--bg" data-role="页面底色">
+        <span class="swatch-chip" style="background: var(--bg);border:1px solid var(--separator)"></span>
+        <span class="swatch-info"><b>Surface · 页面</b><span>内容层背景</span><span class="swatch-hex">--bg</span></span>
+        <span class="ratio" data-ratio>基准</span>
+      </button>
+      <button class="swatch swatch--surface" type="button" data-copy="--surface-3" data-role="控件底色">
+        <span class="swatch-chip" style="background: var(--surface-3)"></span>
+        <span class="swatch-info"><b>Surface · 控件</b><span>分段控件与轨道</span><span class="swatch-hex">--surface-3</span></span>
+        <span class="ratio" data-ratio>基准</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- 05 · Components -->
+  <section class="section wrap" id="components">
+    <header class="section-head">
+      <div>
+        <p class="eyebrow">Components</p>
+        <h2 class="title-1">熟悉的形状，克制的新意。</h2>
+        <p class="section-sub">导航和控件沿用平台惯例；个性只放在内容、颜色与少数定义性时刻。下面每个控件都能点击、聚焦、用键盘操作。</p>
+      </div>
+    </header>
+    <nav class="anchor-chips" aria-label="组件小节">
+      <a href="#buttons">按钮</a><a href="#cards">卡片</a><a href="#fields">表单</a><a href="#menus">菜单与弹窗</a><a href="#icons">图标</a>
+    </nav>
+
+    <!-- Buttons -->
+    <div class="block" id="buttons">
+      <div class="block-head">
+        <h3 class="title-2">按钮</h3>
+        <p class="section-sub">每屏只有一个主按钮。用样式而不是尺寸区分优先级，按下时有 0.97 缩放与亮度反馈。</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" type="button" data-toast="主操作已执行（演示）">保存更改</button>
+        <button class="btn btn-secondary" type="button" data-toast="次要操作（演示）">次要操作</button>
+        <button class="btn btn-tinted" type="button" data-toast="浅色强调（演示）">浅色强调</button>
+        <button class="btn btn-plain" type="button" data-toast="纯文字操作（演示）">取消</button>
+        <button class="btn btn-destructive" type="button" data-toast="破坏性操作需要二次确认（演示）">删除</button>
+        <button class="btn btn-primary" type="button" disabled>已停用</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary btn-lg" type="button" data-toast="大号按钮（演示）">开始回测</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-toast="小号按钮（演示）">小号</button>
+        <button class="icon-btn icon-btn--bordered" type="button" aria-label="设置" data-toast="设置（演示）"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg></button>
+        <button class="btn btn-secondary" type="button" data-toast="已复制分享链接（演示）"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>导出</button>
+        <button class="btn btn-primary" type="button" id="loadingBtn">
+          <span class="spinner" id="loadingSpinner" aria-hidden="true"></span>
+          <span id="loadingLabel">保存更改</span>
+        </button>
+      </div>
+      <p class="footnote">图标按钮都有 <code>aria-label</code>；加载按钮会同时更新 <code>aria-busy</code> 与文案，而不是只转圈。</p>
+    </div>
+
+    <!-- Cards -->
+    <div class="block" id="cards">
+      <div class="block-head">
+        <h3 class="title-2">卡片</h3>
+        <p class="section-sub">卡片承载一组相关信息；切换视图时只有内容变化，外框与位置保持稳定。</p>
+      </div>
+      <div class="cards-toolbar">
+        <div class="seg" id="cardSeg" aria-label="切换卡片内容">
+          <span class="seg-pill" aria-hidden="true"></span>
+          <button type="button" data-value="overview">概览</button>
+          <button type="button" data-value="positions">持仓</button>
+          <button type="button" data-value="signal">信号</button>
+        </div>
+        <span class="footnote">键盘：Tab 聚焦后按 ← / →</span>
+      </div>
+
+      <div class="card-stage" id="cardStage">
+        <article class="panel-card card-view" data-view="overview">
+          <header class="panel-head">
+            <div><p class="eyebrow">Paper Account</p><h4 class="title-3">模拟账本</h4></div>
+            <span class="pill pill--ok">运行中</span>
+          </header>
+          <div class="stat-grid">
+            <div><span>权益</span><b class="tnum">10,082.94</b></div>
+            <div><span>今日盈亏</span><b class="tnum up">+0.83%</b></div>
+            <div><span>已平仓</span><b class="tnum">14</b></div>
+            <div><span>胜率</span><b class="tnum">42.9%</b></div>
+          </div>
+          <div class="meter" role="img" aria-label="今日目标完成 42%">
+            <div class="meter-fill" style="width:42%"></div>
+          </div>
+          <p class="footnote">距今日目标还差 58%。数据来自本机模拟账本。</p>
+        </article>
+
+        <article class="panel-card card-view" data-view="positions" hidden>
+          <header class="panel-head">
+            <div><p class="eyebrow">Open Positions</p><h4 class="title-3">当前持仓</h4></div>
+            <span class="pill">0 笔</span>
+          </header>
+          <div class="empty">
+            <span class="empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg></span>
+            <b>没有未平仓头寸</b>
+            <p>信号处于观望，等待评分越过 38.0。</p>
+            <button class="btn btn-tinted btn-sm" type="button" data-toast="跳到信号视图（演示）">查看信号</button>
+          </div>
+        </article>
+
+        <article class="panel-card card-view" data-view="signal" hidden>
+          <header class="panel-head">
+            <div><p class="eyebrow">Signal</p><h4 class="title-3">4H 趋势评分</h4></div>
+            <span class="pill pill--warn">观望</span>
+          </header>
+          <div class="signal-read">
+            <b class="tnum" id="cardScore">24.4</b>
+            <div>
+              <span>阈值 38.0</span>
+              <span class="footnote">置信度不足，不做动作。</span>
+            </div>
+          </div>
+          <div class="signal-track" role="img" aria-label="信号评分 24.4，阈值 38">
+            <span class="signal-fill" style="width:24.4%"></span>
+            <span class="signal-threshold" style="left:38%"><b>阈值</b></span>
+          </div>
+          <p class="footnote">颜色不是唯一线索：状态同时用文字与刻度表达。</p>
+        </article>
+      </div>
+    </div>
+
+    <!-- Fields -->
+    <div class="block" id="fields">
+      <div class="block-head">
+        <h3 class="title-2">表单与开关</h3>
+        <p class="section-sub">输入是对话，不是考试。标签常驻，错误出现在字段旁而不是弹窗里；能从系统选的，不让人手打。</p>
+      </div>
+      <div class="form-grid">
+        <div class="form-card">
+          <div class="field">
+            <label for="symbolInput">合约代码</label>
+            <input id="symbolInput" type="text" autocomplete="off" spellcheck="false" placeholder="ETH_USDT" aria-describedby="symbolHint symbolError" />
+            <p class="field-hint" id="symbolHint">只支持 USDT 计价永续，例如 ETH_USDT。</p>
+            <p class="field-error" id="symbolError" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>格式不对：请用 2–6 位字母加 _USDT。</p>
+          </div>
+
+          <div class="field">
+            <label for="searchInput">搜索命令</label>
+            <div class="search">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <input id="searchInput" type="search" autocomplete="off" placeholder="搜索：设置、导出、重置…" aria-describedby="searchHint" />
+              <button class="search-clear" type="button" id="searchClear" aria-label="清空搜索" hidden><svg class="icon" aria-hidden="true"><use href="#i-xmark"/></svg></button>
+            </div>
+            <p class="field-hint" id="searchHint">按 Esc 清空；输入内容会实时显示在下方。</p>
+            <p class="search-echo" id="searchEcho" aria-live="polite"></p>
+          </div>
+
+          <div class="field">
+            <span class="field-label" id="periodLabel">K 线周期</span>
+            <button class="select-trigger" type="button" id="periodSelect" aria-haspopup="menu" aria-expanded="false" aria-controls="periodMenu" aria-labelledby="periodLabel periodValue">
+              <span id="periodValue">4 小时</span>
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+            </button>
+            <p class="field-hint">选择优于输入；菜单里带勾选状态。</p>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <span class="field-label" id="stepperLabel">仓位数量</span>
+              <div class="stepper" role="group" aria-labelledby="stepperLabel">
+                <button class="stepper-btn" type="button" id="stepDown" aria-label="减少一仓"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                <output class="stepper-value tnum" id="stepValue" aria-live="polite">1</output>
+                <button class="stepper-btn" type="button" id="stepUp" aria-label="增加一仓"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="riskRange">风险上限 <span class="range-value" id="riskValue">2.0%</span></label>
+              <input class="range" id="riskRange" type="range" min="0.5" max="10" step="0.5" value="2" />
+            </div>
+          </div>
+
+          <div class="field-actions">
+            <button class="btn btn-primary" type="button" id="validateBtn">验证合约</button>
+            <button class="btn btn-plain" type="button" id="resetFormBtn">重置</button>
+          </div>
+        </div>
+
+        <div class="form-card">
+          <h4 class="headline">提醒与动效</h4>
+          <div class="switch-list">
+            <div class="switch-row">
+              <div class="switch-copy"><b>价格突破提醒</b><span>越过标记价时推送一次。</span></div>
+              <label class="switch"><input type="checkbox" role="switch" checked><span class="switch-track" aria-hidden="true"></span></label>
+            </div>
+            <div class="switch-row">
+              <div class="switch-copy"><b>资金费率提醒</b><span>费率绝对值超过 0.1% 时提示。</span></div>
+              <label class="switch"><input type="checkbox" role="switch"><span class="switch-track" aria-hidden="true"></span></label>
+            </div>
+            <div class="switch-row">
+              <div class="switch-copy"><b>减少动态效果</b><span>关闭过渡与演示动画，仅保留状态变化。</span></div>
+              <label class="switch"><input type="checkbox" role="switch" id="motionSwitch"><span class="switch-track" aria-hidden="true"></span></label>
+            </div>
+          </div>
+          <div class="inline-note">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+            <p>开关状态不只靠颜色：轨道位移与 <code>aria-checked</code> 同时表达。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Menus & Dialogs -->
+    <div class="block" id="menus">
+      <div class="block-head">
+        <h3 class="title-2">菜单与弹窗</h3>
+        <p class="section-sub">菜单承接次要操作；模态只用于一个短任务。弹窗有明确的出口，破坏性操作永远配一个取消。</p>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" type="button" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu">更多操作 <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+        <button class="btn btn-primary" type="button" data-open="sheetDemo">打开设置弹窗</button>
+        <button class="btn btn-plain" type="button" id="alertOpen">删除策略…</button>
+        <button class="btn btn-tinted" type="button" id="toastBtn">显示提示</button>
+      </div>
+      <p class="footnote">菜单支持方向键、Home / End、Esc；打开后焦点进入第一项，关闭后焦点回到触发器。</p>
+    </div>
+
+    <!-- Icons -->
+    <div class="block" id="icons">
+      <div class="block-head">
+        <h3 class="title-2">图标</h3>
+        <p class="section-sub">同一套 1.8px 描边、圆角端点与 24px 网格。点击任意图标复制它的名称。</p>
+      </div>
+      <div class="icon-grid" id="iconGrid">
+        <button class="icon-tile" type="button" data-icon="chart"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span>chart</span></button>
+        <button class="icon-tile" type="button" data-icon="gear"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg><span>gear</span></button>
+        <button class="icon-tile" type="button" data-icon="bell"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span>bell</span></button>
+        <button class="icon-tile" type="button" data-icon="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>search</span></button>
+        <button class="icon-tile" type="button" data-icon="share"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg><span>share</span></button>
+        <button class="icon-tile" type="button" data-icon="copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>copy</span></button>
+        <button class="icon-tile" type="button" data-icon="pencil"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg><span>pencil</span></button>
+        <button class="icon-tile" type="button" data-icon="trash"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>trash</span></button>
+        <button class="icon-tile" type="button" data-icon="refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>refresh</span></button>
+        <button class="icon-tile" type="button" data-icon="sidebar"><svg class="icon" aria-hidden="true"><use href="#i-sidebar"/></svg><span>sidebar</span></button>
+        <button class="icon-tile" type="button" data-icon="sliders"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg><span>sliders</span></button>
+        <button class="icon-tile" type="button" data-icon="lock"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span>lock</span></button>
+        <button class="icon-tile" type="button" data-icon="play"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>play</span></button>
+        <button class="icon-tile" type="button" data-icon="external"><svg class="icon" aria-hidden="true"><use href="#i-external"/></svg><span>external</span></button>
+        <button class="icon-tile" type="button" data-icon="arrow"><svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg><span>arrow</span></button>
+        <button class="icon-tile" type="button" data-icon="diamond"><svg class="icon" aria-hidden="true"><use href="#i-diamond"/></svg><span>diamond</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 · Craft -->
+  <section class="section wrap" id="craft">
+    <header class="section-head">
+      <div>
+        <p class="eyebrow">Craft</p>
+        <h2 class="title-1">细节不喧哗，但决定信任。</h2>
+        <p class="section-sub">间距成 4 的倍数，圆角只有四种，阴影只出现在浮层。动效只解释状态变化，时长 120–420ms，且随时可以被系统设置关掉。</p>
+      </div>
+    </header>
+
+    <div class="craft-grid">
+      <div class="craft-card">
+        <h3 class="headline">间距</h3>
+        <ul class="space-list">
+          <li><span>4</span><i style="width:4px"></i></li>
+          <li><span>8</span><i style="width:8px"></i></li>
+          <li><span>12</span><i style="width:12px"></i></li>
+          <li><span>16</span><i style="width:16px"></i></li>
+          <li><span>24</span><i style="width:24px"></i></li>
+          <li><span>32</span><i style="width:32px"></i></li>
+          <li><span>48</span><i style="width:48px"></i></li>
+          <li><span>64</span><i style="width:64px"></i></li>
+        </ul>
+        <p class="footnote">4px 基准；组件内 8–16，区块间 32–64。</p>
+      </div>
+
+      <div class="craft-card">
+        <h3 class="headline">圆角</h3>
+        <div class="radius-row">
+          <span class="radius-sample" style="border-radius:8px">8</span>
+          <span class="radius-sample" style="border-radius:12px">12</span>
+          <span class="radius-sample" style="border-radius:18px">18</span>
+          <span class="radius-sample" style="border-radius:999px">Pill</span>
+        </div>
+        <p class="footnote">控件 8–12，卡片 18，浮层 24，胶囊用于分段与标签。</p>
+      </div>
+
+      <div class="craft-card">
+        <h3 class="headline">层次</h3>
+        <div class="elevation">
+          <div class="elev elev-1">卡片 · 1</div>
+          <div class="elev elev-2">浮层 · 2</div>
+          <div class="elev elev-3">弹窗 · 3</div>
+        </div>
+        <p class="footnote">浅色用多层柔影；深色改用 1px 高光描边，避免糊成一片。</p>
+      </div>
+
+      <div class="craft-card">
+        <h3 class="headline">动效</h3>
+        <div class="motion-demo">
+          <div class="motion-track" aria-hidden="true"><span class="motion-dot" id="motionDot"></span></div>
+          <div class="motion-actions">
+            <button class="btn btn-secondary btn-sm" type="button" id="motionPlay">播放过渡</button>
+            <span class="footnote" id="motionMeta">280ms · cubic-bezier(.2,.8,.2,1)</span>
+          </div>
+        </div>
+        <p class="footnote">只在状态变化时出现；减少动态效果开启后立即跳转。</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot wrap">
+  <div class="foot-brand">
+    <span class="brand-mark brand-mark--sm"><svg class="icon" aria-hidden="true"><use href="#i-diamond"/></svg></span>
+    <div><b>策略台 · Design Language</b><span>安静的表层，精确的内核。</span></div>
+  </div>
+  <nav class="foot-links" aria-label="页脚">
+    <a href="/">返回策略台</a>
+    <a href="#top">回到顶部</a>
+    <a href="https://developer.apple.com/design/human-interface-guidelines/" target="_blank" rel="noopener">Apple HIG <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
+  </nav>
+  <p class="footnote">本页是设计语言演示，不构成交易建议。规格参考 Apple Human Interface Guidelines（2026）；实现为原生 HTML / CSS / JS，无图片伪造。</p>
+</footer>
+
+<!-- 菜单 -->
+<div class="menu" id="moreMenu" role="menu" aria-label="更多操作" hidden>
+  <button class="menu-item" type="button" role="menuitem" data-action="refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>刷新数据<kbd>R</kbd></button>
+  <button class="menu-item" type="button" role="menuitem" data-action="copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制快照<kbd>⌘C</kbd></button>
+  <button class="menu-item" type="button" role="menuitem" data-action="export"><svg class="icon" aria-hidden="true"><use href="#i-share"/></svg>导出回测<kbd>⌘E</kbd></button>
+  <div class="menu-sep" role="separator"></div>
+  <button class="menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-action="annotate"><span class="menu-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>显示信号标注</button>
+  <button class="menu-item" type="button" role="menuitemcheckbox" aria-checked="false" data-action="compact"><span class="menu-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>紧凑密度</button>
+  <div class="menu-sep" role="separator"></div>
+  <button class="menu-item menu-item--danger" type="button" role="menuitem" data-action="delete"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>删除策略…</button>
+</div>
+
+<div class="menu" id="periodMenu" role="menu" aria-label="选择 K 线周期" hidden>
+  <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-value="15m"><span class="menu-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>15 分钟</button>
+  <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-value="1h"><span class="menu-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>1 小时</button>
+  <button class="menu-item" type="button" role="menuitemradio" aria-checked="true" data-value="4h"><span class="menu-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>4 小时</button>
+  <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-value="1d"><span class="menu-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>1 天</button>
+</div>
+
+<!-- 设置弹窗 -->
+<dialog class="sheet" id="sheetDemo" aria-labelledby="sheetTitle">
+  <div class="sheet-head">
+    <h2 id="sheetTitle" class="title-2">通知设置</h2>
+    <button class="icon-btn" type="button" data-close aria-label="关闭弹窗"><svg class="icon" aria-hidden="true"><use href="#i-xmark"/></svg></button>
+  </div>
+  <form id="sheetForm" novalidate>
+    <p class="body-secondary">只保存这一个短任务需要的选项；关闭后回到打开它的按钮。</p>
+    <div class="field" id="emailField">
+      <label for="emailInput">通知邮箱</label>
+      <input id="emailInput" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-describedby="emailHint emailError" autofocus />
+      <p class="field-hint" id="emailHint">仅用于价格突破与信号提醒。</p>
+      <p class="field-error" id="emailError" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>请输入有效的邮箱地址。</p>
+    </div>
+    <div class="switch-row">
+      <div class="switch-copy"><b>价格突破提醒</b><span>越过标记价时推送一次。</span></div>
+      <label class="switch"><input type="checkbox" role="switch" checked><span class="switch-track" aria-hidden="true"></span></label>
+    </div>
+    <div class="field">
+      <span class="field-label">提醒频率</span>
+      <div class="seg" id="freqSeg" aria-label="选择提醒频率">
+        <span class="seg-pill" aria-hidden="true"></span>
+        <button type="button" data-value="realtime">实时</button>
+        <button type="button" data-value="daily">每日</button>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn btn-plain" type="button" data-close>取消</button>
+      <button class="btn btn-primary" type="submit">保存设置</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 破坏性确认 -->
+<dialog class="alert" id="alertDemo" aria-labelledby="alertTitle" aria-describedby="alertBody">
+  <div class="alert-icon" aria-hidden="true"><svg class="icon"><use href="#i-trash"/></svg></div>
+  <h2 id="alertTitle" class="title-3">删除策略「4H 趋势跟踪」？</h2>
+  <p id="alertBody" class="body-secondary">此操作无法撤销。历史回测记录会保留。</p>
+  <div class="alert-actions">
+    <button class="btn btn-secondary" type="button" data-close autofocus>取消</button>
+    <button class="btn btn-destructive" type="button" id="alertDelete">删除</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true">
+  <svg class="icon toast-icon" aria-hidden="true"><use href="#i-check"/></svg>
+  <span id="toastText"></span>
+</div>
+
+<script src="/static/showcase.js?v=20261207-1"></script>
+</body>
+</html>
