@@ -30,32 +30,6 @@ DEFAULTS: dict[str, Any] = {
         "close_on_flat": False,    # 综合信号回到中性时是否平仓（频繁触发会增加交易成本）
         "cooldown_bars": 2,        # 同方向重复开仓冷却（K线根数）
         "min_score_flip": 12.0,    # 反向开仓需要的额外分差（不足则只平仓）
-        # 多周期机会状态机：4h 定方向，1h 确认，15m 风控。
-        # require_confirmation_for_trade 默认关闭，先只影响通知，不改变现有自动交易。
-        "mtf": {
-            "enabled": True,
-            "bias_interval": "4h",
-            "confirm_interval": "1h",
-            "risk_interval": "15m",
-            "require_confirmation_for_trade": False,
-            "confirmation_bars": 1,
-            "zone_atr": 0.75,
-            "exit_atr": 1.25,
-            "bias_adx_min": 23.0,
-            "min_provisional_bars": 2,
-            "watch_timeout_bars": 4,
-            "cooldown_bars": 4,
-            "failed_action_cooldown_bars": 8,
-            "failed_action_window_hours": 8.0,
-            "max_action_failures": 2,
-            "risk_atr_lookback": 20,
-            "risk_atr_spike": 1.8,
-            "risk_veto": False,
-            "risk_cooldown_sec": 1800,
-            "stale_after_sec": 30,
-            "recovery_confirm_sec": 30,
-            "stale_repeat_sec": 3600,
-        },
     },
     # 各子策略参数与权重（权重会自动归一化）
     "strategies": {
@@ -127,14 +101,6 @@ DEFAULTS: dict[str, Any] = {
         "enabled": False,
         "min_level": "signal",
         "sendkey": "",
-        "events": {
-            "watch": False,
-            "actionable": True,
-            "invalidated": True,
-            "risk": True,
-            "data_stale": True,
-            "cooldown": False,
-        },
         "email": {
             "enabled": False,
             "smtp_host": "smtp.qq.com",
@@ -144,8 +110,7 @@ DEFAULTS: dict[str, Any] = {
             "password": "",
             "from": "",
             "to": "",
-            "action_reminders": True,  # 止损止盈、风控、多周期状态等操作提醒
-            "legacy_weakening": False,  # 旧的“评分跌破阈值”提醒；与多周期状态机并存时默认关闭
+            "action_reminders": True,  # 动能减弱、止损止盈、风控等操作提醒
         },
     },
 }
@@ -199,36 +164,6 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     eng["cooldown_bars"] = int(_num(eng.get("cooldown_bars"), 0, 50, 2))
     eng["min_score_flip"] = _num(eng.get("min_score_flip"), 0.0, 60.0, 12.0)
     eng["close_on_flat"] = bool(eng.get("close_on_flat", True))
-
-    mtf = eng.setdefault("mtf", {})
-    mtf["enabled"] = bool(mtf.get("enabled", True))
-    # 当前实现固定为 4h / 1h / 15m，避免临时 4h 重放与确认周期错配。
-    if mtf.get("bias_interval") != "4h":
-        mtf["bias_interval"] = "4h"
-    if mtf.get("confirm_interval") != "1h":
-        mtf["confirm_interval"] = "1h"
-    if mtf.get("risk_interval") != "15m":
-        mtf["risk_interval"] = "15m"
-    mtf["require_confirmation_for_trade"] = bool(mtf.get("require_confirmation_for_trade", False))
-    mtf["confirmation_bars"] = int(_num(mtf.get("confirmation_bars"), 1, 8, 1))
-    mtf["zone_atr"] = _num(mtf.get("zone_atr"), 0.1, 5.0, 0.75)
-    mtf["exit_atr"] = _num(mtf.get("exit_atr"), 0.1, 8.0, 1.25)
-    if mtf["exit_atr"] < mtf["zone_atr"]:
-        mtf["exit_atr"] = round(min(8.0, mtf["zone_atr"] * 1.5), 2)
-    mtf["bias_adx_min"] = _num(mtf.get("bias_adx_min"), 10.0, 60.0, 23.0)
-    mtf["min_provisional_bars"] = int(_num(mtf.get("min_provisional_bars"), 1, 4, 2))
-    mtf["watch_timeout_bars"] = int(_num(mtf.get("watch_timeout_bars"), 1, 24, 4))
-    mtf["cooldown_bars"] = int(_num(mtf.get("cooldown_bars"), 1, 48, 4))
-    mtf["failed_action_cooldown_bars"] = int(_num(mtf.get("failed_action_cooldown_bars"), 1, 96, 8))
-    mtf["failed_action_window_hours"] = _num(mtf.get("failed_action_window_hours"), 1.0, 72.0, 8.0)
-    mtf["max_action_failures"] = int(_num(mtf.get("max_action_failures"), 1, 10, 2))
-    mtf["risk_atr_lookback"] = int(_num(mtf.get("risk_atr_lookback"), 5, 100, 20))
-    mtf["risk_atr_spike"] = _num(mtf.get("risk_atr_spike"), 1.0, 5.0, 1.8)
-    mtf["risk_veto"] = bool(mtf.get("risk_veto", False))
-    mtf["risk_cooldown_sec"] = int(_num(mtf.get("risk_cooldown_sec"), 60, 86400, 1800))
-    mtf["stale_after_sec"] = int(_num(mtf.get("stale_after_sec"), 10, 600, 30))
-    mtf["recovery_confirm_sec"] = int(_num(mtf.get("recovery_confirm_sec"), 10, 600, 30))
-    mtf["stale_repeat_sec"] = int(_num(mtf.get("stale_repeat_sec"), 300, 86400, 3600))
 
     for key, params in cfg["strategies"].items():
         params["enabled"] = bool(params.get("enabled", True))
@@ -304,12 +239,6 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
     nt = cfg["notify"]
     nt["enabled"] = bool(nt.get("enabled", False))
     nt["min_level"] = nt.get("min_level") if nt.get("min_level") in ("info", "signal", "warn", "risk") else "signal"
-    events = nt.setdefault("events", {})
-    for name, default in (
-        ("watch", False), ("actionable", True), ("invalidated", True),
-        ("risk", True), ("data_stale", True), ("cooldown", False),
-    ):
-        events[name] = bool(events.get(name, default))
     key = str(nt.get("sendkey") or "").strip()
     nt["sendkey"] = key if re.fullmatch(r"SCT[A-Za-z0-9]{8,64}", key) else ""
 
@@ -337,7 +266,6 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
             recipients.append(addr)
     email["to"] = ",".join(recipients[:10])
     email["action_reminders"] = bool(email.get("action_reminders", True))
-    email["legacy_weakening"] = bool(email.get("legacy_weakening", False))
     return cfg
 
 

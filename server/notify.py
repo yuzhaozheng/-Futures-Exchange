@@ -3,7 +3,7 @@
 - Server酱轮询告警表，把 signal 及以上级别转发到微信；
 - 邮件在“推荐方向发生变动”时发送，同一方向不重复发送；
 - 开启操作提醒后，邮件还会发送动能减弱、止损止盈和风控告警；
-- 通知游标持久化，服务重启后会补发尚未处理的告警；
+- 启动时游标推到最新，不补发历史告警；
 - 邮件授权码只保存在本机 data/config.json，前端和日志均不返回明文。
 """
 from __future__ import annotations
@@ -30,7 +30,6 @@ INTERVAL_SECONDS = {
     "1H": 3600, "4H": 14400, "8H": 28800, "1D": 86400,
 }
 API = "https://sctapi.ftqq.com/{key}.send"
-CURSOR_KEY = "notify_cursor_v1"
 
 
 class Notifier:
@@ -55,14 +54,7 @@ class Notifier:
         self.email_last_latency_ms = 0
 
     async def start(self) -> None:
-        max_id = self._max_id()
-        try:
-            raw = self.paper.state_get(CURSOR_KEY, "")
-            stored = int(raw) if raw else max_id
-        except (TypeError, ValueError, AttributeError):
-            stored = max_id
-        # 首次运行或账本重置后从最新开始；正常重启则从上次处理位置继续。
-        self._cursor = max(0, min(stored, max_id))
+        self._cursor = self._max_id()
         self._task = asyncio.create_task(self._poll_loop(), name="notify-poll")
         self._worker = asyncio.create_task(self._send_loop(), name="notify-send")
         self._email_worker = asyncio.create_task(self._email_loop(), name="notify-email")
@@ -92,10 +84,6 @@ class Notifier:
                 if rows:
                     fresh = sorted(rows, key=lambda x: int(x["id"]))
                     self._cursor = max(self._cursor, int(fresh[-1]["id"]))
-                    try:
-                        self.paper.state_set(CURSOR_KEY, str(self._cursor))
-                    except Exception:  # noqa: BLE001
-                        log.debug("持久化通知游标失败", exc_info=True)
                     email = cfg.get("email") or {}
                     email_ready = bool(
                         email.get("enabled")
@@ -140,26 +128,10 @@ class Notifier:
             except Exception:  # noqa: BLE001
                 log.exception("邮件通知发送失败")
 
-    @staticmethod
-    def _kind_title(kind: str, message: str = "") -> str:
-        if kind == "mtf_action":
-            return "可操作提醒"
-        if kind == "mtf_invalidation":
-            return "操作失效"
-        if kind == "mtf_risk":
-            return "风险提示：暂不追单"
-        if kind == "mtf_data":
-            return "行情恢复" if "恢复" in message else "行情异常：暂不操作"
-        if kind == "mtf_watch":
-            return "观察区提醒"
-        return ""
-
     def _text(self, alert: dict[str, Any]) -> tuple[str, str]:
         level = alert.get("level", "info")
-        kind = str(alert.get("kind") or "")
         symbol = str(self.market.symbol or "ETH_USDT")
-        kind_title = self._kind_title(kind, str(alert.get("message") or ""))
-        title = f"{symbol} {kind_title or TITLES.get(level, '策略提示')}"
+        title = f"{symbol} {TITLES.get(level, '策略提示')}"
         price = float(self.market.last_price or 0)
         ts = time.strftime("%m-%d %H:%M:%S", time.localtime(int(alert.get("ts") or time.time())))
         body = f"{alert.get('message', '')}\n\n{symbol} {price:,.2f} · {ts}"
@@ -209,9 +181,7 @@ class Notifier:
         """成交、风控，以及所有 warn/risk 级告警都值得邮件提醒。"""
         kind = str(alert.get("kind") or "").lower()
         level = str(alert.get("level") or "info").lower()
-        return kind in (
-            "trade", "risk", "mtf_action", "mtf_invalidation", "mtf_risk", "mtf_data",
-        ) or level in ("warn", "risk")
+        return kind in ("trade", "risk") or level in ("warn", "risk")
 
     @staticmethod
     def _fmt_timestamp(value: Any) -> str:
@@ -374,13 +344,11 @@ class Notifier:
     def _alert_email_text(self, alert: dict[str, Any]) -> tuple[str, str]:
         level = str(alert.get("level") or "info")
         kind = str(alert.get("kind") or "alert")
-        kind_text = self._kind_title(kind, str(alert.get("message") or "")) or {
-            "trade": "成交", "risk": "风控", "price": "价格", "rsi": "RSI",
-        }.get(kind, "提醒")
+        kind_text = {"trade": "成交", "risk": "风控", "price": "价格", "rsi": "RSI"}.get(kind, "告警")
         symbol = str(self.market.symbol or "ETH_USDT")
         price = float(self.market.last_price or 0)
         ts = self._fmt_timestamp(alert.get("ts") or time.time())
-        subject = f"[{symbol}] {kind_text}"
+        subject = f"[{symbol}] {TITLES.get(level, '操作提醒')}：{kind_text}"
         body = "\n".join([
             str(alert.get("message") or ""),
             "",

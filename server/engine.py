@@ -13,7 +13,6 @@ import logging
 import time
 from typing import Any, Optional
 
-from . import mtf as mtf_mod
 from . import rules as R
 from . import strategies as st
 from .config import Config
@@ -24,14 +23,6 @@ from .paper import PaperBroker, PaperError
 log = logging.getLogger("engine")
 SIGNAL_STATE_KEY = "engine_signal_v2"
 SIGNAL_STATE_VERSION = 1
-MTF_STATE_KEY = "engine_mtf_v1"
-
-
-def _num(value: Any, default: float = 0.0) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 class Engine:
@@ -45,22 +36,8 @@ class Engine:
         self.last_bar_t = 0
         self.last_signal: Optional[dict[str, Any]] = None
         self.last_eval_ts = 0.0
-        self._last_mtf_bars = {"4h": 0, "1h": 0, "15m": 0}
-        self.mtf_state = mtf_mod.new_state(self.market.symbol, config.data())
-        self.mtf_snapshot: dict[str, Any] = {
-            "state": self.mtf_state,
-            "bias": None,
-            "provisional": None,
-            "confirm": None,
-            "risk": None,
-            "last_event": None,
-            "updated_at": 0,
-        }
-        self._mtf_primed = False
-        self._mtf_health_started_at = time.time()
         self.last_entry_ts = 0.0
         self.last_entry_bar_ts = 0
-        self._last_recommendation_notify_bar = 0
         self.auto_paused_reason = ""
         self.auto_note = "自动交易关闭"
         self._task: Optional[asyncio.Task] = None
@@ -74,19 +51,8 @@ class Engine:
         self.last_bar_t = 0
         self.last_signal = None
         self.last_eval_ts = 0.0
-        self._last_recommendation_notify_bar = 0
-        cfg = self.config.data()
-        self._last_mtf_bars = {"4h": 0, "1h": 0, "15m": 0}
-        self.mtf_state = mtf_mod.new_state(self.market.symbol, cfg)
-        self.mtf_snapshot = {
-            "state": self.mtf_state, "bias": None, "provisional": None,
-            "confirm": None, "risk": None, "last_event": None, "updated_at": 0,
-        }
-        self._mtf_primed = False
-        self._mtf_health_started_at = time.time()
         try:
             self.paper.state_delete(SIGNAL_STATE_KEY)
-            self.paper.state_delete(MTF_STATE_KEY)
         except Exception:  # noqa: BLE001
             log.debug("清理持久化信号状态失败", exc_info=True)
 
@@ -115,48 +81,6 @@ class Engine:
             self.paper.state_set(SIGNAL_STATE_KEY, json.dumps(payload, ensure_ascii=False))
         except Exception:  # noqa: BLE001
             log.warning("持久化信号状态失败", exc_info=True)
-
-    def _persist_mtf_state(self) -> None:
-        try:
-            self.paper.state_set(
-                MTF_STATE_KEY,
-                json.dumps(self.mtf_state, ensure_ascii=False),
-            )
-        except Exception:  # noqa: BLE001
-            log.warning("持久化多周期状态失败", exc_info=True)
-
-    def _restore_mtf_state(self) -> None:
-        cfg = self.config.data()
-        self.mtf_state = mtf_mod.new_state(self.market.symbol, cfg)
-        try:
-            raw = self.paper.state_get(MTF_STATE_KEY, "")
-        except Exception:  # noqa: BLE001
-            log.debug("读取多周期状态失败", exc_info=True)
-            raw = ""
-        restored_ok = False
-        if raw:
-            try:
-                payload = json.loads(raw)
-                self.mtf_state = mtf_mod.restore_state(payload, self.market.symbol, cfg)
-                restored_ok = (
-                    int(self.mtf_state.get("version") or 0) == mtf_mod.STATE_VERSION
-                    and str(self.mtf_state.get("symbol") or "") == str(self.market.symbol)
-                    and self.mtf_state.get("signature") == mtf_mod.settings_signature(cfg)
-                )
-            except (TypeError, ValueError):
-                log.warning("多周期状态损坏，已重置")
-        self._mtf_primed = bool(restored_ok)
-        self.mtf_snapshot = {
-            "state": self.mtf_state, "bias": self.mtf_state.get("official_bias"),
-            "provisional": self.mtf_state.get("provisional_bias"),
-            "confirm": None, "risk": None, "last_event": None, "updated_at": 0,
-        }
-        self._last_mtf_bars = {str(iv): 0 for iv in (
-            (cfg.get("engine", {}).get("mtf") or {}).get("bias_interval", "4h"),
-            (cfg.get("engine", {}).get("mtf") or {}).get("confirm_interval", "1h"),
-            (cfg.get("engine", {}).get("mtf") or {}).get("risk_interval", "15m"),
-        )}
-        self._mtf_health_started_at = time.time()
 
     def _restore_signal_state(self) -> None:
         try:
@@ -252,7 +176,6 @@ class Engine:
 
     async def start(self) -> None:
         self._restore_signal_state()
-        self._restore_mtf_state()
         self._task = asyncio.create_task(self._run(), name="engine-loop")
         self._live_task = asyncio.create_task(self._live_loop(), name="live-loop")
 
@@ -313,11 +236,6 @@ class Engine:
             if last_t != self.last_bar_t:
                 self.last_bar_t = last_t
                 await self._evaluate(rows, cfg, interval)
-
-        mtf_cfg = cfg["engine"].get("mtf") or {}
-        if cfg["engine"]["enabled"] and mtf_cfg.get("enabled", True):
-            await self._check_mtf_health(cfg)
-            await self._evaluate_mtf(cfg, price)
 
     # ---------------- 评估 ----------------
     @staticmethod
@@ -387,18 +305,12 @@ class Engine:
                     f"综合信号{arrow} · 评分 {sig['score']:+.1f}（阈值 ±{sig['threshold']:.0f}）· "
                     f"价格 {sig['price']:,.2f} · {sig['regime']['trend']}",
                 )
-                self._last_recommendation_notify_bar = int(sig.get("bar_close_time") or 0)
             if notify_change and prev is not None and self.notifier is not None:
                 try:
                     await self.notifier.notify_recommendation_change(sig, prev)
                 except Exception:  # noqa: BLE001
                     log.exception("推荐变动邮件通知失败")
-        elif (
-            notify_change
-            and self.notifier is not None
-            and bool(cfg["notify"]["email"].get("legacy_weakening", False))
-            and self._signal_weakened(prev, sig)
-        ):
+        elif notify_change and self.notifier is not None and self._signal_weakened(prev, sig):
             try:
                 await self.notifier.notify_signal_weakened(sig, prev)
             except Exception:  # noqa: BLE001
@@ -409,157 +321,6 @@ class Engine:
         else:
             self.auto_note = "自动交易关闭"
 
-    def _emit_mtf_event(self, event: Optional[dict[str, Any]], cfg: dict[str, Any]) -> None:
-        if not event:
-            return
-        mapping = {
-            "WATCH": "watch",
-            "ACTIONABLE": "actionable",
-            "INVALIDATED": "invalidated",
-            "RISK": "risk",
-            "DATA_STALE": "data_stale",
-            "DATA_RECOVERED": "data_stale",
-        }
-        events_cfg = (cfg.get("notify") or {}).get("events") or {}
-        key = mapping.get(str(event.get("event_type") or ""))
-        if not key or not bool(events_cfg.get(key, key in ("actionable", "invalidated", "risk", "data_stale"))):
-            return
-        self.paper.add_alert(
-            str(event.get("level") or "info"),
-            str(event.get("kind") or "mtf"),
-            str(event.get("message") or ""),
-            dedupe_key=str(event.get("dedupe_key") or "") or None,
-        )
-
-    async def _check_mtf_health(self, cfg: dict[str, Any]) -> None:
-        now = time.time()
-        if now - self._mtf_health_started_at < 30.0:
-            return
-        status = self.market.status()
-        stale = bool(status.get("stale"))
-        before = self.mtf_state
-        new_state, event = mtf_mod.health_transition(
-            before, stale=stale, now_ts=now, symbol=self.market.symbol,
-            cfg=cfg, status=status,
-        )
-        self.mtf_state = new_state
-        changed_keys = (
-            "data_stale", "health_state", "stale_pending_since",
-            "stable_since", "last_stale_at", "last_recovery_at",
-        )
-        changed = any(new_state.get(k) != before.get(k) for k in changed_keys)
-        if changed or event:
-            self._persist_mtf_state()
-        if event and self._mtf_primed:
-            self._emit_mtf_event(event, cfg)
-
-    async def _evaluate_mtf(self, cfg: dict[str, Any], price: float, *,
-                            force: bool = False, emit_events: bool = True) -> None:
-        """按 4h/1h/15m 已收盘 K 线更新机会状态机；不改变现有交易方向。"""
-        m = cfg.get("engine", {}).get("mtf") or {}
-        if not m.get("enabled", True):
-            return
-
-        bias_iv = str(m.get("bias_interval") or "4h")
-        confirm_iv = str(m.get("confirm_interval") or "1h")
-        risk_iv = str(m.get("risk_interval") or "15m")
-        wanted_bars = {bias_iv, confirm_iv, risk_iv}
-        if set(self._last_mtf_bars) != wanted_bars:
-            self._last_mtf_bars = {iv: 0 for iv in wanted_bars}
-        if self.mtf_state.get("signature") != mtf_mod.settings_signature(cfg):
-            self.mtf_state = mtf_mod.new_state(self.market.symbol, cfg)
-            self._last_mtf_bars = {iv: 0 for iv in wanted_bars}
-            self._mtf_primed = False
-
-        rows_bias = self.market.closed_candles(bias_iv, 1000)
-        rows_confirm = self.market.closed_candles(confirm_iv, 1000)
-        rows_risk = self.market.closed_candles(risk_iv, 800)
-        if len(rows_bias) < 60 or len(rows_confirm) < 60 or len(rows_risk) < 30:
-            return
-
-        last_bias = int(rows_bias[-1]["t"])
-        last_confirm = int(rows_confirm[-1]["t"])
-        last_risk = int(rows_risk[-1]["t"])
-        new_bias = last_bias != int(self._last_mtf_bars.get(bias_iv, 0))
-        new_confirm = last_confirm != int(self._last_mtf_bars.get(confirm_iv, 0))
-        new_risk = last_risk != int(self._last_mtf_bars.get(risk_iv, 0))
-        if not force and not (new_bias or new_confirm or new_risk):
-            return
-
-        now = time.time()
-        status = self.market.status()
-        data_stale = bool(status.get("stale"))
-        positions = self.paper.positions(True)
-        stop = float(positions[0].get("stop") or 0.0) if positions else None
-        prev_state = self.mtf_state
-
-        def work():
-            official = mtf_mod.bias_snapshot(rows_bias, cfg, interval=bias_iv) if (force or new_bias) else None
-            provisional = None
-            if force or (new_confirm and not new_bias):
-                provisional = mtf_mod.build_provisional_4h(rows_bias, rows_confirm, cfg, now)
-            base = official
-            if not base or base.get("side") == "FLAT":
-                base = prev_state.get("official_bias") or {}
-            if not base or base.get("side") == "FLAT":
-                base = provisional or prev_state.get("provisional_bias") or {}
-            side = str((base or {}).get("side") or "FLAT")
-            confirm = mtf_mod.confirm_snapshot(
-                rows_confirm, cfg, side,
-                confirmation_bars=int(m.get("confirmation_bars") or 1),
-                interval=confirm_iv,
-            )
-            risk = mtf_mod.risk_snapshot(
-                rows_risk, cfg, side, price=price, stop=stop, interval=risk_iv,
-            )
-            bias_for_transition = official if (force or new_bias) else (provisional if new_confirm else None)
-            return official, provisional, confirm, risk, bias_for_transition
-
-        official, provisional, confirm, risk, bias_for_transition = await asyncio.to_thread(work)
-        fallback_bias = official or prev_state.get("official_bias") or prev_state.get("provisional_bias") or {}
-        price_for_transition = price or (fallback_bias or {}).get("price") or 0.0
-        new_state, event = mtf_mod.transition(
-            self.mtf_state,
-            bias=bias_for_transition,
-            confirm=confirm,
-            risk=risk,
-            cfg=cfg,
-            now_ts=now,
-            price=price_for_transition,
-            data_stale=data_stale,
-        )
-        self.mtf_state = new_state
-        self._last_mtf_bars[bias_iv] = last_bias
-        self._last_mtf_bars[confirm_iv] = last_confirm
-        self._last_mtf_bars[risk_iv] = last_risk
-        self.mtf_snapshot = {
-            "state": new_state,
-            "bias": official or new_state.get("official_bias"),
-            "provisional": provisional or new_state.get("provisional_bias"),
-            "confirm": confirm,
-            "risk": risk,
-            "last_event": event,
-            "updated_at": int(now),
-            "intervals": {"bias": bias_iv, "confirm": confirm_iv, "risk": risk_iv},
-        }
-        self._persist_mtf_state()
-
-        if not self._mtf_primed:
-            self._mtf_primed = True
-            log.info("多周期状态已初始化: %s %s zone=%s", self.market.symbol,
-                     new_state.get("state"), new_state.get("zone_id"))
-            return
-        if event:
-            log.info("多周期事件 %s: %s", event.get("event_type"), event.get("dedupe_key"))
-            same_bar_as_recommendation = (
-                int(event.get("bar_close_time") or 0) > 0
-                and int(event.get("bar_close_time") or 0) == int(self._last_recommendation_notify_bar or 0)
-            )
-            if emit_events and not same_bar_as_recommendation:
-                self._emit_mtf_event(event, cfg)
-            elif same_bar_as_recommendation:
-                log.info("同一 4h 收盘已发送推荐变动，跳过重复 MTF 邮件")
-
     async def force_evaluate(self, *, notify_change: bool = True) -> Optional[dict[str, Any]]:
         cfg = self.config.data()
         rows = self.market.closed_candles(cfg["engine"]["interval"], 800)
@@ -567,10 +328,6 @@ class Engine:
             return None
         self.last_bar_t = rows[-1]["t"]
         await self._evaluate(rows, cfg, cfg["engine"]["interval"], notify_change=notify_change)
-        await self._evaluate_mtf(
-            cfg, self.market.last_price or float((self.last_signal or {}).get("price") or 0),
-            force=True, emit_events=notify_change,
-        )
         return self.last_signal
 
     # ---------------- 自动交易（仅模拟盘） ----------------
@@ -729,7 +486,6 @@ class Engine:
             },
             "status": status,
             "signal": self.last_signal,
-            "mtf": self.mtf_snapshot,
             "account": acct,
             "engine": {
                 "enabled": cfg["engine"]["enabled"],

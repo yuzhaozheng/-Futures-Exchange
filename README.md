@@ -161,19 +161,6 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中位 -1.35%，**没有跑赢综合策略**，因此仅保留为实验选项。结论是 4h 比 1h 明显更好，但两者都还没通过样本外检验。
 
-### 5.2 多周期机会状态机（通知层）
-
-实时引擎新增了一个独立的“影子层”，不改变现有 4h 自动交易方向：
-
-- **4h**：EMA20/50、EMA200、ADX/DI 定义结构 Bias；
-- **1h**：只做顺向确认，不单独产生交易方向；
-- **15m**：只做风险预警，不参与方向判断；
-- **1h 重放临时 4h**：只用于提前进入 `WATCH`，不能直接升级为 `ACTIONABLE`。
-
-状态机为 `IDLE → WATCH → ACTIONABLE → HOLD → COOLDOWN`。同一 Zone 内 `HOLD` 不重复通知，`ACTIONABLE` 只发一次；失效后默认冷却 4 小时，连续两次失效冷却 8 小时。
-
-这部分默认只影响页面状态和通知，`require_confirmation_for_trade=false` 时不会改变自动交易。详细配置与时间规则见 [docs/mtf-notifications.md](docs/mtf-notifications.md)。
-
 ## 6. 回测口径（请务必了解）
 
 - **与模拟盘共用同一套交易规则**（`server/rules.py`）：冷却、反向分差、日亏暂停、滑点、移动止损、止损优先，两边完全一致，回测结果可以代表模拟自动交易的行为。
@@ -187,7 +174,7 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 
 参数寻优是**样本内网格搜索**（阈值、止损倍数、盈亏比、移动止损，最多 200 组）。最优参数只代表这段历史，换一段时间很可能完全不同。正确用法是：寻优 → 换周期/换时间段再回测 → 仍稳定才考虑小仓实盘。
 
-规则一致性单测：`python tests/test_rules.py`（13 项）、`python tests/test_strategy_v2.py` 与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。多周期状态机测试：`python tests/test_mtf.py`。邮件配置与正文测试：`python tests/test_email_notify.py`。CLI 测试：`python tests/test_cli.py`。
+规则一致性单测：`python tests/test_rules.py`（13 项）、`python tests/test_strategy_v2.py` 与 `python tests/test_consistency.py`（引擎/回测共同调用校验）。邮件配置与正文测试：`python tests/test_email_notify.py`。CLI 测试：`python tests/test_cli.py`。
 
 ### 6.1 验证工具（回答「收益是策略还是运气」）
 
@@ -232,7 +219,7 @@ A/B 结果见 [docs/gated-ab.md](docs/gated-ab.md)：1h 中位 -1.90%、4h 中�
 
 开启「操作提醒」后，还会额外发送：
 
-- 同一方向下评分从入场阈值外跌回阈值内的「动能减弱」提醒（`notify.email.legacy_weakening=false` 时默认关闭，避免和多周期状态机重复）；
+- 同一方向下评分从入场阈值外跌回阈值内的「动能减弱」提醒；
 - 止损、止盈、手动/自动成交；
 - 价格、RSI、当日亏损上限等 warn/risk 级告警。
 
@@ -316,11 +303,6 @@ fxe news translate --ids id1,id2 --json
 | `engine.close_on_flat` | `false` | 信号转中性是否平仓；开启会增加交易次数 |
 | `engine.cooldown_bars` | `2` | 同方向再入场冷却 |
 | `engine.min_score_flip` | `12` | 反向信号强度不足时只平仓、不反手 |
-| `engine.mtf.enabled` | `true` | 是否启用多周期机会状态机（通知层） |
-| `engine.mtf.bias_interval` | `4h` | 4h 结构 Bias 周期 |
-| `engine.mtf.confirm_interval` | `1h` | 操作确认周期 |
-| `engine.mtf.risk_interval` | `15m` | 风险预警周期 |
-| `engine.mtf.require_confirmation_for_trade` | `false` | 是否用 1h 确认约束自动交易；默认只影响通知 |
 | `risk.risk_per_trade_pct` | `1.0` | 单笔风险占权益百分比 |
 | `risk.max_leverage` | `3.0` | 名义价值 / 权益 上限 |
 | `risk.stop_atr_mult` | `2.0` | 止损 = ATR × 倍数 |
@@ -342,10 +324,6 @@ fxe news translate --ids id1,id2 --json
 | `news.translate_target` | `zh-CN` | 翻译目标语言 |
 | `news.translate_max_items` | `12` | 单次最多翻译条数 |
 | `notify.email.enabled` | `false` | 是否发送推荐变动邮件 |
-| `notify.email.legacy_weakening` | `false` | 旧的评分跌破阈值提醒；与多周期状态机同时启用时建议关闭 |
-| `notify.events.actionable` | `true` | 是否通知多周期可操作事件 |
-| `notify.events.invalidated` | `true` | 是否通知操作区域失效 |
-| `notify.events.risk` | `true` | 是否通知 15m 风险 |
 | `notify.email.action_reminders` | `true` | 是否同时发送动能减弱、成交与风控告警 |
 | `notify.email.smtp_host` | `smtp.qq.com` | SMTP 服务器 |
 | `notify.email.smtp_port` | `465` | SMTP 端口 |
