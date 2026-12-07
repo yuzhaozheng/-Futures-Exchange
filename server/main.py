@@ -153,6 +153,8 @@ async def health() -> dict[str, Any]:
         "price": market.last_price,
         "symbol": market.symbol,
         "interval": config.data()["engine"]["interval"],
+        "mtf_state": (engine.mtf_state or {}).get("state"),
+        "mtf_zone": (engine.mtf_state or {}).get("zone_id"),
     }
 
 
