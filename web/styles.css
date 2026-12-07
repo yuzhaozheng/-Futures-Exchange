@@ -1033,3 +1033,10 @@ body.mode-beginner .strategy-list .strat-head { padding-right: 4px; }
 
 
 
+
+.foot-link { display: inline-block; margin-left: 8px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--accent); text-decoration: none; }
+.foot-link:hover { background: var(--accent-dim); }
+
+
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+

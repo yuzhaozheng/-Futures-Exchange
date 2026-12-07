@@ -110,9 +110,25 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 - **右栏（新手模式）**：现在该做什么 → 试一笔 → 模拟账户 → 策略投票 → 告警。
 - **右栏（专业模式）**：综合信号仪表盘、5 策略明细、账户、快捷下单（可手填止损止盈）、告警。
 - **底部回测区**：历史表现、权益曲线、逐笔成交、参数寻优。
-- **右上角**：新手/专业模式切换、名词解释、设置。
+- **右上角**：新手/专业模式切换、浅色/深色切换、名词解释、设置、设计语言入口。
 
-新手/专业模式会记住你的选择；所有周期、图表开关也保存在浏览器本地。
+新手/专业模式会记住你的选择；所有周期、图表开关、外观也保存在浏览器本地。
+
+### 4.1 设计语言演示页
+
+- 访问 <http://127.0.0.1:8787/showcase>，或点页面底部「设计语言 · Design Language」。
+- 包含顶部导航、Hero 实时信号面板、字阶层级、语义色板（实时计算对比度）、按钮、可切换卡片、表单 / 开关 / 滑块 / 步进器、菜单、设置弹窗与删除确认、图标库、间距 / 圆角 / 阴影 / 动效规范。
+- 支持浅色 / 深色切换、优化前 / 优化后一键对比、全键盘操作（方向键、Esc、焦点回归），并响应 `prefers-reduced-motion`、`prefers-contrast`、`prefers-reduced-transparency`。
+- 全部由原生 HTML / CSS / JS 绘制，没有用图片伪造组件；行情数字来自本机 API，断线时显示占位符而不是假数据。
+- 文件：`web/showcase.html`、`web/showcase.css`、`web/showcase.js`；轻量走势接口为 `/api/showcase/series`。
+
+### 4.2 界面重构（2026）
+
+- 主策略台改为 Apple 设计语言：系统字体、石墨 / 白色双外观、蓝色操作色、绿红行情色、14–22px 圆角、半透明顶栏、iOS 风格开关与分段控件。
+- 顶栏新增外观切换按钮，首屏跟随系统，切换后记住选择。
+- **K 线、EMA / BOLL 折线、成交量、MACD / RSI 副图，以及回测的权益 / 回撤折线全部保留**；图表配色随外观即时重绘。
+- 响应式保持桌面双栏、平板/手机单栏；移动端顶栏按行展开且不吸顶，避免遮挡行情。
+- 主题层在 `web/apple.css`，图表调色与外观切换在 `web/app.js`。
 
 ## 5. 信号是怎么算出来的
 
@@ -370,6 +386,8 @@ fxe news translate --ids id1,id2 --json
 | POST | `/api/live/preview` | 实盘下单预检（不发送） |
 | POST | `/api/live/open` | 实盘市价开仓（需 `confirm=true`） |
 | POST | `/api/live/close` | 实盘平仓（需 `confirm=true`） |
+| GET | `/showcase` | Apple 设计语言演示页（静态） |
+| GET | `/api/showcase/series` | 演示页走势（只读内存 K 线，不切换活动周期） |
 | WS | `/ws` | 每秒推送价格、信号、账户、告警、盘口 |
 
 ## 11. 目录结构
@@ -393,8 +411,12 @@ jiaoyi/
 │  └─ engine.py        1 秒循环、收盘评估、自动模拟交易
 ├─ web/
 │  ├─ index.html       单页界面
-│  ├─ app.js           图表、WS、下单、回测、新手引导
-│  ├─ styles.css       深色主题与响应式
+│  ├─ app.js           图表、WS、下单、回测、新手引导、主题
+│  ├─ styles.css       原布局与交互基础样式
+│  ├─ apple.css        Apple 设计语言主题层（双外观）
+│  ├─ showcase.html    Apple 设计语言演示页
+│  ├─ showcase.css     设计令牌、组件样式与双外观
+│  ├─ showcase.js      演示交互、实时行情、对比切换
 │  └─ vendor/          ECharts 本地文件（无需 CDN）
 ├─ data/               config.json / paper.db / app.log（自动生成）
 ├─ docs/dashboard.png  界面截图

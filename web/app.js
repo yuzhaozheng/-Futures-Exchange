@@ -10,7 +10,90 @@
 
 const $ = (id) => document.getElementById(id);
 const SEC = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "8h": 28800, "1d": 86400 };
-const UP = "#4cbf8b", DOWN = "#e0614f", UP_A = "rgba(76,191,139,.45)", DOWN_A = "rgba(224,97,79,.45)";
+const THEME_KEY = "eth.theme";
+
+/** 当前外观 */
+function themeIsDark() {
+  return document.documentElement.dataset.theme === "dark";
+}
+
+/** 读取主题 CSS 变量，ECharts 画布无法直接使用 var() */
+function themeColor(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function chartColors() {
+  const dark = themeIsDark();
+  return {
+    up: themeColor("--chart-up", dark ? "#4cd17c" : "#1e7a34"),
+    down: themeColor("--chart-down", dark ? "#ff6961" : "#b3261e"),
+    upA: themeColor("--chart-up-a", dark ? "rgba(76,209,124,.36)" : "rgba(30,122,52,.28)"),
+    downA: themeColor("--chart-down-a", dark ? "rgba(255,105,97,.36)" : "rgba(179,38,30,.28)"),
+    grid: themeColor("--chart-grid", dark ? "rgba(255,255,255,.06)" : "rgba(60,60,67,.10)"),
+    gridStrong: themeColor("--chart-axis", dark ? "rgba(255,255,255,.16)" : "rgba(60,60,67,.24)"),
+    label: themeColor("--chart-label", dark ? "#8a8a8e" : "#6e6e73"),
+    text: themeColor("--chart-text", dark ? "#f5f5f7" : "#1d1d1f"),
+    tooltipBg: themeColor("--chart-tooltip-bg", dark ? "rgba(30,30,32,.98)" : "rgba(255,255,255,.98)"),
+    tooltipBorder: themeColor("--chart-tooltip-border", dark ? "rgba(255,255,255,.14)" : "rgba(60,60,67,.14)"),
+    pointer: themeColor("--chart-pointer", dark ? "rgba(255,255,255,.26)" : "rgba(60,60,67,.28)"),
+    pointerLabel: dark ? "rgba(58,58,60,.98)" : "rgba(255,255,255,.98)",
+    emaFast: themeColor("--chart-ema-fast", dark ? "#f0a24d" : "#b06a18"),
+    emaSlow: themeColor("--chart-ema-slow", dark ? "#d08a5f" : "#8a4b12"),
+    ema200: themeColor("--chart-ema200", dark ? "#b9a7c9" : "#7a5a8a"),
+    boll: themeColor("--chart-boll", dark ? "#8a8a8e" : "#8a8a8e"),
+    rsi: themeColor("--chart-rsi", dark ? "#c08bc0" : "#8a4b8a"),
+    macd: themeColor("--chart-macd", dark ? "#6cb4ff" : "#0066cc"),
+    macdSig: themeColor("--chart-macd-sig", dark ? "#a1a1a6" : "#5e5e63"),
+    eq: themeColor("--chart-eq", dark ? "#6cb4ff" : "#0066cc"),
+    eqA: themeColor("--chart-eq-a", dark ? "rgba(108,180,255,.22)" : "rgba(0,102,204,.18)"),
+    eqA0: dark ? "rgba(108,180,255,0)" : "rgba(0,102,204,0)",
+    dd: themeColor("--chart-dd", dark ? "rgba(255,105,97,.55)" : "rgba(179,38,30,.5)"),
+    ddFill: dark ? "rgba(255,105,97,.10)" : "rgba(179,38,30,.08)",
+    candleBg: themeColor("--chart-candle-bg", dark ? "#0b0b0c" : "#ffffff"),
+    accentA: dark ? "rgba(108,180,255,.12)" : "rgba(0,102,204,.08)",
+  };
+}
+
+/** 切换并记住外观；图表重绘一次以换色 */
+function applyTheme(theme, persist) {
+  document.documentElement.dataset.theme = theme;
+  const btn = $("btnTheme");
+  if (btn) {
+    btn.setAttribute("aria-pressed", String(theme === "dark"));
+    btn.title = theme === "dark" ? "切换到浅色外观" : "切换到深色外观";
+  }
+  const meta = $("themeColor");
+  if (meta) meta.content = theme === "dark" ? "#0B0B0C" : "#F5F5F7";
+  if (persist) {
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* ignore */ }
+  }
+  if (S.analysis && S.chart) renderChart(S.analysis, true);
+  const bt = $("backtestModal");
+  if (S.btResult && bt && bt.classList.contains("open")) renderBacktest(S.btResult);
+}
+
+function initTheme() {
+  const btn = $("btnTheme");
+  let saved = null;
+  try { saved = localStorage.getItem(THEME_KEY); } catch (e) { /* ignore */ }
+  const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const fromDom = document.documentElement.dataset.theme;
+  const initial = (fromDom === "dark" || fromDom === "light") ? fromDom
+    : (saved === "dark" || saved === "light") ? saved : preferred;
+  applyTheme(initial, false);
+  if (btn) {
+    btn.addEventListener("click", () => applyTheme(themeIsDark() ? "light" : "dark", true));
+  }
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  if (mq.addEventListener) {
+    mq.addEventListener("change", (event) => {
+      let pref = null;
+      try { pref = localStorage.getItem(THEME_KEY); } catch (e) { /* ignore */ }
+      if (pref !== "dark" && pref !== "light") applyTheme(event.matches ? "dark" : "light", false);
+    });
+  }
+}
 const STRAT_LABELS = {
   composite: "综合策略", gated: "门控策略（实验）", trend: "EMA 趋势跟随", macd: "MACD 动能",
   rsi: "RSI 均值回归", breakout: "区间突破", momentum: "量价动能",
@@ -116,6 +199,7 @@ function beep() {
 async function init() {
   bindEvents();
   restorePrefs();
+  initTheme();
   setSideTab(localStorage.getItem("eth.sideTab") || "action");
   applyMode();
   initChart();
@@ -359,12 +443,13 @@ function initChart() {
 }
 
 function chartOption(a) {
+  const C = chartColors();
   const candles = a.candles;
   const cats = candles.map((c) => fmtAxis(c.t, a.interval));
   const ohlc = candles.map((c) => [c.o, c.c, c.l, c.h]);
   const vols = candles.map((c) => ({
     value: c.v,
-    itemStyle: { color: c.c >= c.o ? UP_A : DOWN_A },
+    itemStyle: { color: c.c >= c.o ? C.upA : C.downA },
   }));
   const idxMap = new Map(candles.map((c, i) => [c.t, i]));
   const nearest = (t) => {
@@ -384,7 +469,7 @@ function chartOption(a) {
       symbol: "triangle",
       symbolRotate: isBuy ? 0 : 180,
       symbolSize: 9,
-      itemStyle: { color: isBuy ? UP : DOWN, borderColor: "#060a11", borderWidth: 1 },
+      itemStyle: { color: isBuy ? C.up : C.down, borderColor: C.candleBg, borderWidth: 1 },
       label: { show: false },
     });
   }
@@ -394,16 +479,16 @@ function chartOption(a) {
   s.push({
     id: "candle", name: "K线", type: "candlestick", data: ohlc,
     xAxisIndex: 0, yAxisIndex: 0,
-    itemStyle: { color: UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
-    emphasis: { itemStyle: { borderColor: "#f7edde" } },
+    itemStyle: { color: C.up, color0: C.down, borderColor: C.up, borderColor0: C.down },
+    emphasis: { itemStyle: { borderColor: C.text } },
     markLine: lastC ? {
       silent: true, symbol: "none",
-      lineStyle: { color: "rgba(221,162,78,.5)", type: "dashed", width: 1 },
+      lineStyle: { color: C.gridStrong, type: "dashed", width: 1 },
       label: {
         show: true, position: "insideEndTop", distance: 4,
         formatter: fmtPrice(lastC.c), fontSize: 11,
-        color: "#f7edde", backgroundColor: "rgba(36,26,18,.85)",
-        padding: [2, 6], borderRadius: 3,
+        color: C.text, backgroundColor: C.tooltipBg,
+        padding: [2, 6], borderRadius: 4,
       },
       data: [{ yAxis: lastC.c }],
     } : undefined,
@@ -415,13 +500,13 @@ function chartOption(a) {
     itemStyle: { color },
   });
   if (S.overlay.ema) {
-    s.push(line("ema_fast", "EMA 快线", a.overlays.ema_fast, "#f0c46a", 1.3));
-    s.push(line("ema_slow", "EMA 慢线", a.overlays.ema_slow, "#d08a5f", 1.3));
+    s.push(line("ema_fast", "EMA 快线", a.overlays.ema_fast, C.emaFast, 1.3));
+    s.push(line("ema_slow", "EMA 慢线", a.overlays.ema_slow, C.emaSlow, 1.3));
   }
-  if (S.overlay.ema200) s.push(line("ema200", "EMA200", a.overlays.ema200, "#b9a7c9", 1.1, "dashed"));
+  if (S.overlay.ema200) s.push(line("ema200", "EMA200", a.overlays.ema200, C.ema200, 1.1, "dashed"));
   if (S.overlay.boll) {
-    s.push(line("bb_up", "BOLL 上轨", a.overlays.bb_up, "#8a725a", 1, "dashed"));
-    s.push(line("bb_dn", "BOLL 下轨", a.overlays.bb_dn, "#8a725a", 1, "dashed"));
+    s.push(line("bb_up", "BOLL 上轨", a.overlays.bb_up, C.boll, 1, "dashed"));
+    s.push(line("bb_dn", "BOLL 下轨", a.overlays.bb_dn, C.boll, 1, "dashed"));
   }
   s.push({
     id: "fills", name: "成交", type: "scatter", data: marks,
@@ -437,11 +522,11 @@ function chartOption(a) {
     s.push({
       id: "rsi", name: "RSI", type: "line", data: a.oscillator.rsi,
       xAxisIndex: 2, yAxisIndex: 2, showSymbol: false, smooth: true,
-      lineStyle: { color: "#d9a0c0", width: 1.3 }, itemStyle: { color: "#d9a0c0" },
+      lineStyle: { color: C.rsi, width: 1.3 }, itemStyle: { color: C.rsi },
       markLine: {
         silent: true, symbol: "none",
-        lineStyle: { color: "rgba(247,237,222,.35)", type: "dashed", width: 1 },
-        label: { color: "#b5a08a", fontSize: 11 },
+        lineStyle: { color: C.gridStrong, type: "dashed", width: 1 },
+        label: { color: C.label, fontSize: 11 },
         data: [{ yAxis: 70 }, { yAxis: 30 }],
       },
     });
@@ -450,53 +535,56 @@ function chartOption(a) {
       id: "macd_hist", name: "MACD 柱", type: "bar", data: a.oscillator.macd_hist,
       xAxisIndex: 2, yAxisIndex: 2, barWidth: "55%",
       itemStyle: {
-        color: (p) => (p.value >= 0 ? UP_A : DOWN_A),
+        color: (p) => (p.value >= 0 ? C.upA : C.downA),
       },
     });
     s.push({
       id: "macd", name: "DIF", type: "line", data: a.oscillator.macd,
       xAxisIndex: 2, yAxisIndex: 2, showSymbol: false,
-      lineStyle: { color: "#dda24e", width: 1.2 }, itemStyle: { color: "#dda24e" },
+      lineStyle: { color: C.macd, width: 1.2 }, itemStyle: { color: C.macd },
     });
     s.push({
       id: "macd_sig", name: "DEA", type: "line", data: a.oscillator.macd_sig,
       xAxisIndex: 2, yAxisIndex: 2, showSymbol: false,
-      lineStyle: { color: "#9fb7a8", width: 1.2 }, itemStyle: { color: "#9fb7a8" },
+      lineStyle: { color: C.macdSig, width: 1.2 }, itemStyle: { color: C.macdSig },
     });
   }
 
   const axisBase = {
     type: "category", data: cats, boundaryGap: true,
-    axisLine: { lineStyle: { color: "#3a2c1f" } },
+    axisLine: { lineStyle: { color: C.gridStrong } },
     axisTick: { show: false },
     splitLine: { show: false },
     axisPointer: { label: { show: false } },
   };
   const yBase = {
     scale: true, position: "left", axisLine: { show: false }, axisTick: { show: false },
-    splitLine: { lineStyle: { color: "rgba(58,44,31,.55)" } },
-    axisLabel: { color: "#b5a08a", fontSize: 11 },
+    splitLine: { lineStyle: { color: C.grid } },
+    axisLabel: { color: C.label, fontSize: 11 },
   };
 
   return {
     animation: false,
     backgroundColor: "transparent",
-    textStyle: { color: "#dcc9b3", fontSize: 11.5 },
+    textStyle: { color: C.text, fontSize: 11.5 },
     grid: [
       { left: 64, right: 18, top: 14, height: "56%" },
       { left: 64, right: 18, top: "68%", height: "9%" },
       { left: 64, right: 18, top: "80%", height: "13%" },
     ],
-    axisPointer: { link: [{ xAxisIndex: "all" }], label: { backgroundColor: "#513a28" } },
+    axisPointer: {
+      link: [{ xAxisIndex: "all" }],
+      label: { backgroundColor: C.pointerLabel, color: C.text, fontSize: 11 },
+    },
     tooltip: {
       trigger: "axis",
-      axisPointer: { type: "cross", lineStyle: { color: "#634a33", type: "dashed" } },
-      backgroundColor: "rgba(36,26,18,.97)",
-      borderColor: "#513a28",
+      axisPointer: { type: "cross", lineStyle: { color: C.pointer, type: "dashed" } },
+      backgroundColor: C.tooltipBg,
+      borderColor: C.tooltipBorder,
       borderWidth: 1,
       padding: [9, 12],
-      textStyle: { color: "#f7edde", fontSize: 12 },
-      extraCssText: "box-shadow:0 10px 30px rgba(0,0,0,.5);border-radius:8px;",
+      textStyle: { color: C.text, fontSize: 12 },
+      extraCssText: `box-shadow:0 12px 36px rgba(0,0,0,${themeIsDark() ? ".45" : ".16"});border-radius:10px;`,
       formatter: tooltipFormatter,
     },
     xAxis: [
@@ -504,27 +592,27 @@ function chartOption(a) {
       { ...axisBase, gridIndex: 1, axisLabel: { show: false } },
       {
         ...axisBase, gridIndex: 2,
-        axisLabel: { color: "#b5a08a", fontSize: 11, hideOverlap: true },
+        axisLabel: { color: C.label, fontSize: 11, hideOverlap: true },
       },
     ],
     yAxis: [
-      { ...yBase, gridIndex: 0, axisLabel: { color: "#b5a08a", fontSize: 11, formatter: (v) => fmtPrice(v) } },
+      { ...yBase, gridIndex: 0, axisLabel: { color: C.label, fontSize: 11, formatter: (v) => fmtPrice(v) } },
       { ...yBase, gridIndex: 1, axisLabel: { show: false }, splitNumber: 2 },
       {
         ...yBase, gridIndex: 2, splitNumber: 3,
-        axisLabel: { color: "#b5a08a", fontSize: 11, formatter: (v) => Number(v).toFixed(1) },
+        axisLabel: { color: C.label, fontSize: 11, formatter: (v) => Number(v).toFixed(1) },
       },
     ],
     dataZoom: [
       { type: "inside", xAxisIndex: [0, 1, 2], start: 55, end: 100, zoomOnMouseWheel: true },
       {
         type: "slider", xAxisIndex: [0, 1, 2], bottom: 2, height: 14, start: 55, end: 100,
-        borderColor: "#3a2c1f", backgroundColor: "rgba(10,18,30,.6)",
-        fillerColor: "rgba(221,162,78,.12)",
-        handleStyle: { color: "#634a33", borderColor: "#634a33" },
-        moveHandleStyle: { color: "#634a33" },
-        textStyle: { color: "#b5a08a", fontSize: 11 },
-        dataBackground: { lineStyle: { color: "#513a28" }, areaStyle: { color: "rgba(58,44,31,.4)" } },
+        borderColor: C.gridStrong, backgroundColor: "transparent",
+        fillerColor: C.accentA,
+        handleStyle: { color: C.gridStrong, borderColor: C.gridStrong },
+        moveHandleStyle: { color: C.gridStrong },
+        textStyle: { color: C.label, fontSize: 11 },
+        dataBackground: { lineStyle: { color: C.gridStrong }, areaStyle: { color: C.grid } },
       },
     ],
     series: s,
@@ -539,10 +627,9 @@ function tooltipFormatter(params) {
   const c = a.candles[i];
   if (!c) return "";
   const up = c.c >= c.o;
-  const col = up ? UP : DOWN;
   const chg = ((c.c / c.o - 1) * 100).toFixed(2);
-  const row = (k, v, cls = "") => `<div style="display:flex;justify-content:space-between;gap:18px;line-height:1.6"><span style="color:#b5a08a">${k}</span><b class="${cls}" style="font-variant-numeric:tabular-nums">${v}</b></div>`;
-  let html = `<div style="font-size:11px;color:#b5a08a;margin-bottom:4px">${fmtFull(c.t)}</div>`;
+  const row = (k, v, cls = "") => `<div style="display:flex;justify-content:space-between;gap:18px;line-height:1.6"><span style="color:var(--muted)">${k}</span><b class="${cls}" style="font-variant-numeric:tabular-nums">${v}</b></div>`;
+  let html = `<div style="font-size:11px;color:var(--muted);margin-bottom:4px">${fmtFull(c.t)}</div>`;
   html += row("开", fmtPrice(c.o)) + row("高", fmtPrice(c.h)) + row("低", fmtPrice(c.l)) + row("收", fmtPrice(c.c), up ? "up" : "down");
   html += row("涨跌", (up ? "+" : "") + chg + "%", up ? "up" : "down");
   html += row("成交量", fmt(c.v, 0) + " " + S.base);
@@ -973,7 +1060,7 @@ function calcQuick() {
   btn.disabled = qty <= 0;
   el.innerHTML =
     `预计${S.qside === "LONG" ? "买入" : "卖出"} <b>${qty.toFixed(4)}</b> ${S.base}（约 ${fmt(notional, 1)} USDT）<br>` +
-    `止损 <b style="color:#e0614f">${fmtPrice(stop)}</b> · 止盈 <b style="color:#4cbf8b">${fmtPrice(tp)}</b> · 最多亏约 <b>${fmt(riskAmt, 1)}</b> USDT`;
+    `止损 <b style="color:var(--down)">${fmtPrice(stop)}</b> · 止盈 <b style="color:var(--up)">${fmtPrice(tp)}</b> · 最多亏约 <b>${fmt(riskAmt, 1)}</b> USDT`;
 }
 
 function setQSide(side) {
@@ -1052,7 +1139,7 @@ function renderAccount(acc, engine) {
     return `
       <div class="pos">
         <div class="pos-head">
-          <b class="${long ? "up" : "down"}" style="background:${long ? "rgba(76,191,139,.12)" : "rgba(224,97,79,.12)"}">${long ? "多单" : "空单"}<span class="pro-only"> ${p.leverage}x</span></b>
+          <b class="${long ? "up" : "down"}" style="background:var(${long ? "--up-dim" : "--down-dim"})">${long ? "多单" : "空单"}<span class="pro-only"> ${p.leverage}x</span></b>
           <span>${p.qty.toFixed(4)} ${S.base}</span>
           <span class="muted small">#${p.id} · ${({ manual: "手动", auto: "自动", composite: "综合策略" }[p.strategy] || p.strategy || "手动")}</span>
           <span class="${roe >= 0 ? "up" : "down"}" style="margin-left:auto;font-variant-numeric:tabular-nums">${fmtSigned(roe, 2, "%")}</span>
@@ -1495,6 +1582,7 @@ function renderBacktest(r) {
     verdict.textContent = text;
   }
 
+  const C = chartColors();
   const times = r.equity_curve.map((x) => fmtAxis(x[0], r.interval));
   const eq = r.equity_curve.map((x) => x[1]);
   let peak = -Infinity;
@@ -1502,50 +1590,50 @@ function renderBacktest(r) {
   S.eqChart.setOption({
     animation: false,
     backgroundColor: "transparent",
-    textStyle: { color: "#dcc9b3", fontSize: 11.5 },
+    textStyle: { color: C.text, fontSize: 11.5 },
     grid: [{ left: 64, right: 54, top: 26, bottom: 44 }],
     tooltip: {
-      trigger: "axis", backgroundColor: "rgba(36,26,18,.97)", borderColor: "#513a28",
-      textStyle: { color: "#f7edde", fontSize: 12 },
+      trigger: "axis", backgroundColor: C.tooltipBg, borderColor: C.tooltipBorder,
+      textStyle: { color: C.text, fontSize: 12 },
       formatter: (ps) => {
         const i = ps[0].dataIndex;
-        return `<div style="font-size:11px;color:#b5a08a">${times[i]}</div>
+        return `<div style="font-size:11px;color:var(--muted)">${times[i]}</div>
           <div>权益 <b>${fmt(eq[i])}</b></div>
-          <div>回撤 <b style="color:#e0614f">${fmt(dd[i], 2)}%</b></div>`;
+          <div>回撤 <b style="color:var(--down)">${fmt(dd[i], 2)}%</b></div>`;
       },
     },
     legend: { show: false },
     xAxis: {
       type: "category", data: times, boundaryGap: false,
-      axisLine: { lineStyle: { color: "#1a273a" } }, axisTick: { show: false },
-      axisLabel: { color: "#b5a08a", fontSize: 11, hideOverlap: true },
+      axisLine: { lineStyle: { color: C.gridStrong } }, axisTick: { show: false },
+      axisLabel: { color: C.label, fontSize: 11, hideOverlap: true },
     },
     yAxis: [
-      { type: "value", scale: true, axisLabel: { color: "#b5a08a", fontSize: 11 }, splitLine: { lineStyle: { color: "rgba(58,44,31,.5)" } } },
+      { type: "value", scale: true, axisLabel: { color: C.label, fontSize: 11 }, splitLine: { lineStyle: { color: C.grid } } },
       { type: "value", scale: true, max: 0, axisLabel: { show: false }, splitLine: { show: false } },
     ],
     dataZoom: [{ type: "inside", start: 0, end: 100 }],
     series: [
       {
         name: "权益", type: "line", data: eq, showSymbol: false, smooth: true,
-        lineStyle: { color: "#dda24e", width: 1.8 },
+        lineStyle: { color: C.eq, width: 1.8 },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: "rgba(221,162,78,.28)" },
-            { offset: 1, color: "rgba(221,162,78,0)" },
+            { offset: 0, color: C.eqA },
+            { offset: 1, color: C.eqA0 },
           ]),
         },
         markLine: {
           silent: true, symbol: "none",
-          lineStyle: { color: "rgba(181,160,138,.35)", type: "dashed" },
-          label: { color: "#b5a08a", fontSize: 11, formatter: "初始资金" },
+          lineStyle: { color: C.gridStrong, type: "dashed" },
+          label: { color: C.label, fontSize: 11, formatter: "初始资金" },
           data: [{ yAxis: r.metrics.initial_equity }],
         },
       },
       {
         name: "回撤", type: "line", yAxisIndex: 1, data: dd, showSymbol: false,
-        lineStyle: { color: "rgba(224,97,79,.55)", width: 1 },
-        areaStyle: { color: "rgba(224,97,79,.10)" },
+        lineStyle: { color: C.dd, width: 1 },
+        areaStyle: { color: C.ddFill },
       },
     ],
   }, { notMerge: true });
