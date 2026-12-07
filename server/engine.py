@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any, Optional
@@ -20,6 +21,8 @@ from .market import INTERVAL_SEC, MarketFeed
 from .paper import PaperBroker, PaperError
 
 log = logging.getLogger("engine")
+SIGNAL_STATE_KEY = "engine_signal_v2"
+SIGNAL_STATE_VERSION = 1
 
 
 class Engine:
@@ -48,6 +51,119 @@ class Engine:
         self.last_bar_t = 0
         self.last_signal = None
         self.last_eval_ts = 0.0
+        try:
+            self.paper.state_delete(SIGNAL_STATE_KEY)
+        except Exception:  # noqa: BLE001
+            log.debug("清理持久化信号状态失败", exc_info=True)
+
+    @staticmethod
+    def _signal_state_payload(sig: dict[str, Any], cfg: dict[str, Any], interval: str,
+                              symbol: str) -> dict[str, Any]:
+        keep = (
+            "time", "bar_time", "bar_close_time", "evaluated_at", "side", "raw_side",
+            "score", "threshold", "exit_threshold", "price", "interval", "ready",
+        )
+        return {
+            "version": SIGNAL_STATE_VERSION,
+            "symbol": symbol,
+            "interval": interval,
+            "threshold": float(cfg["engine"]["threshold"]),
+            "exit_threshold": float(cfg["engine"].get("exit_threshold", 0.0)),
+            "min_score_flip": float(cfg["engine"].get("min_score_flip", 0.0)),
+            "signal": {k: sig.get(k) for k in keep},
+        }
+
+    def _persist_signal_state(self, sig: dict[str, Any], cfg: dict[str, Any], interval: str) -> None:
+        if not sig.get("ready"):
+            return
+        payload = self._signal_state_payload(sig, cfg, interval, self.market.symbol)
+        try:
+            self.paper.state_set(SIGNAL_STATE_KEY, json.dumps(payload, ensure_ascii=False))
+        except Exception:  # noqa: BLE001
+            log.warning("持久化信号状态失败", exc_info=True)
+
+    def _restore_signal_state(self) -> None:
+        try:
+            raw = self.paper.state_get(SIGNAL_STATE_KEY, "")
+        except Exception:  # noqa: BLE001
+            log.debug("读取持久化信号状态失败", exc_info=True)
+            raw = ""
+        if not raw:
+            self._restore_recent_signal()
+            return
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError):
+            log.warning("持久化信号状态损坏，尝试从历史信号恢复")
+            self._restore_recent_signal()
+            return
+        cfg = self.config.data()
+        interval = cfg["engine"]["interval"]
+        try:
+            same_settings = (
+                int(payload.get("version") or 0) == SIGNAL_STATE_VERSION
+                and str(payload.get("symbol") or "") == str(self.market.symbol)
+                and str(payload.get("interval") or "") == str(interval)
+                and abs(float(payload.get("threshold") or 0) - float(cfg["engine"]["threshold"])) < 1e-9
+                and abs(float(payload.get("exit_threshold") or 0)
+                        - float(cfg["engine"].get("exit_threshold", 0.0))) < 1e-9
+                and abs(float(payload.get("min_score_flip") or 0)
+                        - float(cfg["engine"].get("min_score_flip", 0.0))) < 1e-9
+            )
+        except (TypeError, ValueError):
+            log.warning("持久化信号状态字段无效，尝试从历史信号恢复")
+            self._restore_recent_signal()
+            return
+        sig = payload.get("signal") or {}
+        if not same_settings or not isinstance(sig, dict) or not sig.get("side"):
+            self._restore_recent_signal()
+            return
+        self.last_signal = sig
+        self.last_bar_t = int(sig.get("bar_time") or 0)
+        self.last_eval_ts = float(sig.get("evaluated_at") or 0.0)
+        log.info("已恢复信号基线: %s %s %s", self.market.symbol, interval, sig.get("side"))
+
+    def _restore_recent_signal(self) -> None:
+        """兼容升级前没有 engine_signal_v2 的情况，从已记录信号恢复方向。"""
+        cfg = self.config.data()
+        interval = str(cfg["engine"]["interval"])
+        interval_sec = int(INTERVAL_SEC.get(interval, 300))
+        try:
+            rows = self.paper.recent_signals(200)
+        except Exception:  # noqa: BLE001
+            log.debug("读取历史信号失败", exc_info=True)
+            return
+        for row in rows:
+            if str(row.get("symbol") or "") != str(self.market.symbol):
+                continue
+            detail = row.get("detail") or {}
+            recorded_interval = str(detail.get("interval") or "")
+            if recorded_interval and recorded_interval != interval:
+                continue
+            ts = int(row.get("ts") or 0)
+            if not recorded_interval and (ts <= 0 or ts % interval_sec != 0):
+                continue
+            side = str(row.get("side") or "FLAT")
+            if side not in ("LONG", "SHORT", "FLAT"):
+                continue
+            self.last_signal = {
+                "time": ts,
+                "bar_time": ts,
+                "bar_close_time": ts + interval_sec,
+                "evaluated_at": float(ts + interval_sec),
+                "side": side,
+                "raw_side": side,
+                "score": row.get("score"),
+                "threshold": row.get("threshold"),
+                "exit_threshold": float(cfg["engine"].get("exit_threshold", 0.0)),
+                "price": row.get("price"),
+                "interval": interval,
+                "ready": True,
+            }
+            self.last_bar_t = ts
+            self.last_eval_ts = float(ts + interval_sec)
+            log.info("已从历史信号恢复基线: %s %s %s", self.market.symbol, interval, side)
+            return
 
     def reset_symbol_state(self) -> None:
         """切换币种后清空评估状态，避免拿旧币种的最后一根 K 线比较。"""
@@ -59,6 +175,7 @@ class Engine:
         self._armed = {"price_hi": True, "price_lo": True, "rsi_hi": True, "rsi_lo": True}
 
     async def start(self) -> None:
+        self._restore_signal_state()
         self._task = asyncio.create_task(self._run(), name="engine-loop")
         self._live_task = asyncio.create_task(self._live_loop(), name="live-loop")
 
@@ -121,6 +238,22 @@ class Engine:
                 await self._evaluate(rows, cfg, interval)
 
     # ---------------- 评估 ----------------
+    @staticmethod
+    def _signal_weakened(prev: Optional[dict[str, Any]], sig: dict[str, Any]) -> bool:
+        """同向持仓中，评分从入场阈值外跌回阈值内时触发一次操作提醒。"""
+        if not prev:
+            return False
+        prev_side = str(prev.get("side") or "FLAT")
+        if prev_side not in ("LONG", "SHORT") or str(sig.get("side") or "FLAT") != prev_side:
+            return False
+        try:
+            prev_score = abs(float(prev.get("score")))
+            score = abs(float(sig.get("score")))
+            threshold = float(sig.get("threshold") or 0)
+        except (TypeError, ValueError):
+            return False
+        return threshold > 0 and prev_score >= threshold > score
+
     async def _evaluate(self, rows: list[dict[str, Any]], cfg: dict[str, Any], interval: str,
                        *, notify_change: bool = True) -> None:
         def work():
@@ -159,6 +292,7 @@ class Engine:
             self.auto_note = "指标预热中"
             return
 
+        self._persist_signal_state(sig, cfg, interval)
         changed = prev is None or prev.get("side") != sig["side"]
         acted = False
         if changed:
@@ -176,6 +310,11 @@ class Engine:
                     await self.notifier.notify_recommendation_change(sig, prev)
                 except Exception:  # noqa: BLE001
                     log.exception("推荐变动邮件通知失败")
+        elif notify_change and self.notifier is not None and self._signal_weakened(prev, sig):
+            try:
+                await self.notifier.notify_signal_weakened(sig, prev)
+            except Exception:  # noqa: BLE001
+                log.exception("动能减弱邮件提醒失败")
         self._check_rsi_alerts(cfg)
         if cfg["engine"]["auto_trade"]:
             await self._auto_trade(sig, cfg)

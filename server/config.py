@@ -110,6 +110,7 @@ DEFAULTS: dict[str, Any] = {
             "password": "",
             "from": "",
             "to": "",
+            "action_reminders": True,  # 动能减弱、止损止盈、风控等操作提醒
         },
     },
 }
@@ -264,6 +265,7 @@ def sanitize(cfg: dict[str, Any]) -> dict[str, Any]:
         if addr and addr not in recipients:
             recipients.append(addr)
     email["to"] = ",".join(recipients[:10])
+    email["action_reminders"] = bool(email.get("action_reminders", True))
     return cfg
 
 

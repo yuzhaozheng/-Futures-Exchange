@@ -131,6 +131,17 @@ class PaperBroker:
                 (key, str(value)),
             )
 
+    def state_get(self, key: str, default: str = "") -> str:
+        """读取跨重启持久化的轻量状态。"""
+        return self._state_get(key, default)
+
+    def state_set(self, key: str, value: str) -> None:
+        self._state_set(key, value)
+
+    def state_delete(self, key: str) -> None:
+        with self._lock, self.conn:
+            self.conn.execute("DELETE FROM runtime_state WHERE key=?", (key,))
+
     def update_cfg(self, cfg: dict[str, Any]) -> None:
         self.cfg = cfg
 
@@ -470,6 +481,8 @@ class PaperBroker:
     # ---------------- 信号与告警 ----------------
     def record_signal(self, sig: dict[str, Any], acted: bool = False, symbol: str = "ETH_USDT") -> None:
         detail = {
+            "interval": sig.get("interval"),
+            "bar_time": sig.get("bar_time"),
             "strategies": [
                 {"key": s["key"], "score": s["score"], "side": s["side"]}
                 for s in sig.get("strategies", [])

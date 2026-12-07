@@ -120,13 +120,67 @@ def test_paper_day_state_persists():
         a._day_roll(10000.0)
         expected_key = a._day_key
         expected_start = a._day_start_equity
+        a.state_set("engine_signal_v2", '{"side":"SHORT","score":-24.4}')
         a.conn.close()
         b = PaperBroker(path, cfg)
         assert b._day_key == expected_key
         assert b._day_start_equity == expected_start
         assert b.daily_loss_breached(expected_start * 0.94)
+        assert b.state_get("engine_signal_v2") == '{"side":"SHORT","score":-24.4}'
+        b.state_delete("engine_signal_v2")
+        assert b.state_get("engine_signal_v2", "missing") == "missing"
         b.conn.close()
     print("paper day state persistence OK")
+
+
+def test_engine_signal_state_restores():
+    from types import SimpleNamespace
+    from server.engine import Engine
+
+    cfg = sanitize({})
+    cfg["engine"]["interval"] = "4h"
+    cfg["engine"]["threshold"] = 38.0
+
+    class DummyConfig:
+        def __init__(self, data):
+            self._data = data
+
+        def data(self):
+            return copy.deepcopy(self._data)
+
+    with tempfile.TemporaryDirectory() as td:
+        paper = PaperBroker(Path(td) / "paper.db", cfg)
+        market = SimpleNamespace(symbol="ETH_USDT")
+        engine = Engine(DummyConfig(cfg), market, paper, None)
+        sig = {
+            "ready": True, "side": "SHORT", "raw_side": "FLAT", "score": -24.4,
+            "threshold": 38.0, "exit_threshold": 0.0, "price": 1431.26,
+            "bar_time": 1796587200, "bar_close_time": 1796601600,
+            "evaluated_at": 1796601604.0, "time": 1796587200,
+            "interval": "4h",
+        }
+        engine._persist_signal_state(sig, cfg, "4h")
+
+        restored = Engine(DummyConfig(cfg), market, paper, None)
+        restored._restore_signal_state()
+        assert restored.last_signal["side"] == "SHORT"
+        assert restored.last_signal["score"] == -24.4
+        assert restored.last_bar_t == 1796587200
+
+        changed = copy.deepcopy(cfg)
+        changed["engine"]["threshold"] = 45.0
+        ignored = Engine(DummyConfig(changed), market, paper, None)
+        ignored._restore_signal_state()
+        assert ignored.last_signal is None
+
+        paper.state_delete("engine_signal_v2")
+        paper.record_signal(sig, symbol="ETH_USDT")
+        fallback = Engine(DummyConfig(cfg), market, paper, None)
+        fallback._restore_signal_state()
+        assert fallback.last_signal["side"] == "SHORT"
+        assert fallback.last_signal["interval"] == "4h"
+        paper.conn.close()
+    print("engine signal state restore OK")
 
 
 def main():
@@ -137,6 +191,7 @@ def main():
     test_protection_and_gap_fill()
     test_daily_loss_risk_exit()
     test_paper_day_state_persists()
+    test_engine_signal_state_restores()
     print("strategy v2 tests passed")
 
 

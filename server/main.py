@@ -125,11 +125,11 @@ async def lifespan(app: FastAPI):
     log.info("启动行情源 %s", market.symbol)
     await market.start()
     await live.refresh_contract()
-    await engine.start()
     await notifier.start()
+    await engine.start()
     await news.start()
     try:
-        await engine.force_evaluate(notify_change=False)
+        await engine.force_evaluate()
     except Exception:  # noqa: BLE001
         log.exception("首次评估失败")
     yield
