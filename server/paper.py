@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     level TEXT,
     kind TEXT,
     message TEXT,
+    dedupe_key TEXT,
     ack INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS runtime_state (
@@ -105,6 +106,13 @@ class PaperBroker:
         with self._lock:
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.executescript(SCHEMA)
+            cols = {str(row["name"]) for row in self.conn.execute("PRAGMA table_info(alerts)")}
+            if "dedupe_key" not in cols:
+                self.conn.execute("ALTER TABLE alerts ADD COLUMN dedupe_key TEXT")
+            self.conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_dedupe "
+                "ON alerts(dedupe_key) WHERE dedupe_key IS NOT NULL"
+            )
             self.conn.commit()
         self.ensure_account(float(cfg["paper"]["initial_balance"]))
         self._last_equity_write = 0.0
@@ -515,15 +523,32 @@ class PaperBroker:
                 out.append(d)
             return out
 
-    def add_alert(self, level: str, kind: str, message: str) -> dict[str, Any]:
+    def add_alert(self, level: str, kind: str, message: str,
+                  dedupe_key: Optional[str] = None) -> dict[str, Any]:
+        """写入告警；提供 dedupe_key 时相同事件只保留一条。"""
+        key = str(dedupe_key or "").strip() or None
         with self._lock, self.conn:
+            if key:
+                row = self.conn.execute(
+                    "SELECT * FROM alerts WHERE dedupe_key=?", (key,)
+                ).fetchone()
+                if row is not None:
+                    return dict(row)
             ts = int(time.time())
             cur = self.conn.execute(
-                "INSERT INTO alerts (ts, level, kind, message, ack) VALUES (?,?,?,?,0)",
-                (ts, level, kind, message),
+                "INSERT OR IGNORE INTO alerts (ts, level, kind, message, dedupe_key, ack) "
+                "VALUES (?,?,?,?,?,0)",
+                (ts, level, kind, message, key),
             )
+            if key and not cur.lastrowid:
+                row = self.conn.execute(
+                    "SELECT * FROM alerts WHERE dedupe_key=?", (key,)
+                ).fetchone()
+                if row is not None:
+                    return dict(row)
             self.conn.execute("DELETE FROM alerts WHERE id NOT IN (SELECT id FROM alerts ORDER BY id DESC LIMIT 500)")
-            return {"id": cur.lastrowid, "ts": ts, "level": level, "kind": kind, "message": message, "ack": 0}
+            return {"id": cur.lastrowid, "ts": ts, "level": level, "kind": kind,
+                    "message": message, "dedupe_key": key, "ack": 0}
 
     def alerts(self, limit: int = 20, since_id: int = 0) -> list[dict[str, Any]]:
         with self._lock:
