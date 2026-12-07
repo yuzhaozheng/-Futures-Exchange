@@ -6,6 +6,7 @@ import copy
 import os
 import sys
 import time
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -141,6 +142,7 @@ def test_actionable_alerts():
     print("actionable alerts OK")
 
 
+@pytest.mark.asyncio
 async def test_queue():
     cfg = base_cfg()
     n = Notifier(DummyConfig(cfg), DummyPaper(), DummyMarket())
