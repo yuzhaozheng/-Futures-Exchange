@@ -1742,7 +1742,7 @@ const CFG_LABELS = {
   "alerts.rsi_upper": "RSI 超买阈值", "alerts.rsi_lower": "RSI 超卖阈值",
   "alerts.signal_alert": "信号翻转告警", "alerts.sound": "声音提醒",
   "notify.enabled": "启用 Server酱", "notify.min_level": "推送级别", "notify.sendkey": "SendKey",
-  "notify.email.enabled": "启用邮件通知", "notify.email.action_reminders": "操作提醒", "notify.email.smtp_host": "SMTP 服务器",
+  "notify.email.enabled": "启用邮件通知", "notify.email.smtp_host": "SMTP 服务器",
   "notify.email.smtp_port": "SMTP 端口", "notify.email.security": "SMTP 加密",
   "notify.email.username": "邮箱账号", "notify.email.password": "邮箱授权码",
   "notify.email.from": "发件人", "notify.email.to": "收件人（逗号分隔）",
@@ -1836,7 +1836,7 @@ function renderSettings() {
   html += `</div></div>`;
 
   html += `<div class="cfg-group"><h4>邮件通知 · 操作提醒</h4><div class="cfg-grid">`;
-  const emailKeys = ["enabled", "action_reminders", "smtp_host", "smtp_port", "security", "username", "password", "from", "to"];
+  const emailKeys = ["enabled", "smtp_host", "smtp_port", "security", "username", "password", "from", "to"];
   html += emailKeys.map((k) => fieldHtml(`notify.email.${k}`, cfg.notify.email[k] ?? "")).join("");
   html += `</div><div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">`;
   html += `<button type="button" class="btn ghost small" id="btnTestEmail">发送测试邮件</button>`;

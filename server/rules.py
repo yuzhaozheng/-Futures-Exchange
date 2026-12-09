@@ -40,17 +40,13 @@ class Decision:
 
 def decide(ctx: DecisionCtx) -> Decision:
     """根据上下文返回唯一动作。无副作用，可逐条比对。"""
-    pos = ctx.pos_side
     if not ctx.equity_ok:
-        if pos:
-            return Decision("CLOSE", "权益耗尽，风险平仓")
         return Decision("STOP", "权益耗尽，停止交易")
     if ctx.daily_paused:
-        if pos:
-            return Decision("CLOSE", "触发当日亏损上限，风险平仓")
         return Decision("PAUSE", "触发当日亏损上限，暂停")
 
     want = ctx.side
+    pos = ctx.pos_side
 
     if want == "FLAT":
         if pos and ctx.close_on_flat:
@@ -60,10 +56,6 @@ def decide(ctx: DecisionCtx) -> Decision:
     # 方向相同：持有，不重复开仓
     if pos == want:
         return Decision("HOLD", "持仓中，等待离场信号")
-
-    # 空仓时，即使迟滞状态仍保留方向，也必须重新达到入场阈值才能开仓。
-    if pos is None and abs(float(ctx.score)) < float(ctx.threshold):
-        return Decision("HOLD", "信号强度不足，等待重新达到入场阈值")
 
     # 方向相反：先平仓，再判断是否允许反手
     flipped = False
@@ -92,23 +84,6 @@ def apply_slip(price: float, direction: int, bps: float) -> float:
     return float(price) * (1.0 + rate if direction > 0 else 1.0 - rate)
 
 
-def build_protection(
-    side: str,
-    entry_price: float,
-    atr: float,
-    stop_atr_mult: float,
-    tp_rr: float,
-) -> tuple[float, float]:
-    """以实际成交价为基准生成止损/止盈，回测与模拟盘共用。"""
-    direction = 1 if str(side).upper() == "LONG" else -1
-    dist = abs(float(atr)) * float(stop_atr_mult)
-    if dist <= 0:
-        raise ValueError("ATR 必须大于 0")
-    stop = float(entry_price) - direction * dist
-    take_profit = float(entry_price) + direction * dist * float(tp_rr)
-    return stop, take_profit
-
-
 def close_slip(price: float, direction: int, bps: float) -> float:
     """平仓滑点方向与开仓相反。"""
     return apply_slip(price, -int(direction), bps)
@@ -122,31 +97,21 @@ def check_stop_tp(
     stop: Optional[float],
     tp: Optional[float],
     slip_bps: float = 0.0,
-    open_price: Optional[float] = None,
 ) -> Optional[tuple[str, float]]:
-    """返回 (原因, 成交价)；未触发返回 None。止损优先于止盈。
-
-    提供 open_price 时模拟跳空：若开盘已越过止损/止盈，按开盘价成交，
-    而不是仍按理论触发价成交。实时调用可不传。
-    """
+    """返回 (原因, 成交价)；未触发返回 None。止损优先于止盈。"""
     long = str(side).upper() == "LONG"
-    op = float(open_price) if open_price is not None else None
     if stop:
         s = float(stop)
         if long and low <= s:
-            fill = s if op is None or op > s else op
-            return "止损", close_slip(fill, 1, slip_bps)
+            return "止损", close_slip(min(price, s), 1, slip_bps)
         if not long and high >= s:
-            fill = s if op is None or op < s else op
-            return "止损", close_slip(fill, -1, slip_bps)
+            return "止损", close_slip(max(price, s), -1, slip_bps)
     if tp:
         t = float(tp)
         if long and high >= t:
-            fill = op if op is not None and op >= t else t
-            return "止盈", close_slip(fill, 1, slip_bps)
+            return "止盈", close_slip(max(price, t), 1, slip_bps)
         if not long and low <= t:
-            fill = op if op is not None and op <= t else t
-            return "止盈", close_slip(fill, -1, slip_bps)
+            return "止盈", close_slip(min(price, t), -1, slip_bps)
     return None
 
 

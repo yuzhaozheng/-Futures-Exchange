@@ -1,8 +1,7 @@
 """通知模块：Server酱微信推送 + SMTP 邮件推荐变动通知。
 
 - Server酱轮询告警表，把 signal 及以上级别转发到微信；
-- 邮件在“推荐方向发生变动”时发送，同一方向不重复发送；
-- 开启操作提醒后，邮件还会发送动能减弱、止损止盈和风控告警；
+- 邮件只在“推荐方向发生变动”时发送，不重复发送同一方向；
 - 启动时游标推到最新，不补发历史告警；
 - 邮件授权码只保存在本机 data/config.json，前端和日志均不返回明文。
 """
@@ -25,10 +24,6 @@ log = logging.getLogger("notify")
 LEVELS = {"info": 1, "signal": 2, "warn": 3, "risk": 4}
 TITLES = {"risk": "风险提醒", "warn": "到价提醒", "signal": "策略信号", "info": "策略提示"}
 SIDES = {"LONG": "做多", "SHORT": "做空", "FLAT": "观望"}
-INTERVAL_SECONDS = {
-    "1M": 60, "5M": 300, "15M": 900, "30M": 1800,
-    "1H": 3600, "4H": 14400, "8H": 28800, "1D": 86400,
-}
 API = "https://sctapi.ftqq.com/{key}.send"
 
 
@@ -84,24 +79,14 @@ class Notifier:
                 if rows:
                     fresh = sorted(rows, key=lambda x: int(x["id"]))
                     self._cursor = max(self._cursor, int(fresh[-1]["id"]))
-                    email = cfg.get("email") or {}
-                    email_ready = bool(
-                        email.get("enabled")
-                        and email.get("action_reminders", True)
-                        and self._email_ready(email)
-                    )
-                    floor = LEVELS.get(cfg["min_level"], 2)
-                    for a in fresh:
-                        if cfg["enabled"] and cfg["sendkey"] and LEVELS.get(a["level"], 1) >= floor:
-                            try:
-                                self._queue.put_nowait(a)
-                            except asyncio.QueueFull:
-                                log.warning("推送队列已满，丢弃告警 %s", a["id"])
-                        if email_ready and self._is_actionable_alert(a):
-                            try:
-                                self._email_queue.put_nowait({"kind": "alert", "alert": a})
-                            except asyncio.QueueFull:
-                                log.warning("邮件队列已满，丢弃告警邮件 %s", a["id"])
+                    if cfg["enabled"] and cfg["sendkey"]:
+                        floor = LEVELS.get(cfg["min_level"], 2)
+                        for a in fresh:
+                            if LEVELS.get(a["level"], 1) >= floor:
+                                try:
+                                    self._queue.put_nowait(a)
+                                except asyncio.QueueFull:
+                                    log.warning("推送队列已满，丢弃告警 %s", a["id"])
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
@@ -122,7 +107,7 @@ class Notifier:
         while True:
             try:
                 event = await self._email_queue.get()
-                await self._send_email_event(event)
+                await self._send_recommendation_event(event)
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
@@ -166,7 +151,7 @@ class Notifier:
             raise RuntimeError(str(data.get("data"))[:180])
         return int((time.perf_counter() - t0) * 1000)
 
-    # ---------------- 邮件：方向变动与操作提醒 ----------------
+    # ---------------- 邮件：推荐方向变动 ----------------
     @staticmethod
     def _email_ready(cfg: dict[str, Any]) -> bool:
         return bool(
@@ -175,23 +160,6 @@ class Notifier:
             and str(cfg.get("password") or "").strip()
             and str(cfg.get("to") or "").strip()
         )
-
-    @staticmethod
-    def _is_actionable_alert(alert: dict[str, Any]) -> bool:
-        """成交、风控，以及所有 warn/risk 级告警都值得邮件提醒。"""
-        kind = str(alert.get("kind") or "").lower()
-        level = str(alert.get("level") or "info").lower()
-        return kind in ("trade", "risk") or level in ("warn", "risk")
-
-    @staticmethod
-    def _fmt_timestamp(value: Any) -> str:
-        try:
-            ts = float(value or 0)
-        except (TypeError, ValueError):
-            return "未知"
-        if ts <= 0:
-            return "未知"
-        return time.strftime("%Y-%m-%d %H:%M:%S %z", time.localtime(ts))
 
     def _recommendation_text(self, event: dict[str, Any]) -> tuple[str, str]:
         sig = event.get("signal") or {}
@@ -207,38 +175,22 @@ class Notifier:
         regime = sig.get("regime") or {}
         trend = regime.get("trend") or "未知"
         volatility = regime.get("volatility") or "未知"
-
-        bar_open = int(sig.get("bar_time") or sig.get("time") or 0)
-        bar_close = int(sig.get("bar_close_time") or 0)
-        if bar_open and not bar_close:
-            bar_close = bar_open + INTERVAL_SECONDS.get(interval, 0)
-        evaluated_at = float(sig.get("evaluated_at") or 0)
-        now = self._fmt_timestamp(time.time())
-
-        score_line = f"综合评分：{score:+.1f}（阈值 ±{threshold:.0f}）"
-        try:
-            prev_score = float(event["prev_score"]) if event.get("prev_score") is not None else None
-        except (TypeError, ValueError):
-            prev_score = None
-        if prev_score is not None:
-            score_line = f"综合评分：{prev_score:+.1f} → {score:+.1f}（阈值 ±{threshold:.0f}）"
+        now = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+        bar_time = int(sig.get("time") or 0)
+        bar_text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(bar_time)) if bar_time else "未知"
 
         lines = [
-            "策略推荐方向发生变动",
+            "策略推荐发生变动",
             "",
             f"交易对：{symbol}",
             f"周期：{interval}",
             f"方向：{old_text} → {new_text}",
-            score_line,
-            f"K 线区间：{self._fmt_timestamp(bar_open)} → {self._fmt_timestamp(bar_close)}",
-            f"K 线收盘价（信号价）：{price:,.2f}",
+            f"综合评分：{score:+.1f}（阈值 ±{threshold:.0f}）",
+            f"触发价格：{price:,.2f}",
             f"市场状态：{trend} / {volatility}",
-            f"信号生成：{self._fmt_timestamp(evaluated_at)}",
-            f"邮件生成：{now}",
+            f"K 线时间：{bar_text}",
+            f"通知时间：{now}",
         ]
-        if evaluated_at and bar_close:
-            lines.append(f"收盘后计算：{max(0.0, evaluated_at - bar_close):.1f} 秒")
-
         strategies = sig.get("strategies") or []
         if strategies:
             lines.extend(["", "子策略评分："])
@@ -246,11 +198,7 @@ class Notifier:
                 if not s.get("enabled", True):
                     continue
                 lines.append(f"- {s.get('label') or s.get('key', '策略')}：{float(s.get('score') or 0):+.1f}")
-        lines.extend([
-            "",
-            "说明：信号只使用已收盘 K 线；从收盘、行情最终数据刷新到 SMTP 送达通常会有数秒延迟。",
-            "这是策略台自动发送的推荐变动提醒，不构成投资建议。",
-        ])
+        lines.extend(["", "这是策略台自动发送的推荐变动提醒，不构成投资建议。"])
         subject = f"[{symbol}] 推荐变动：{old_text} → {new_text}"
         return subject[:120], "\n".join(lines)
 
@@ -261,138 +209,27 @@ class Notifier:
         cfg = self.config.data()["notify"]["email"]
         if not cfg.get("enabled") or not self._email_ready(cfg):
             return
-        event = {
-            "kind": "recommendation",
-            "signal": copy.deepcopy(sig),
-            "prev_side": prev.get("side") or "FLAT",
-            "prev_score": prev.get("score"),
-        }
+        event = {"signal": copy.deepcopy(sig), "prev_side": prev.get("side") or "FLAT"}
         try:
             self._email_queue.put_nowait(event)
         except asyncio.QueueFull:
             log.warning("邮件队列已满，丢弃推荐变动通知")
 
-    async def notify_signal_weakened(self, sig: dict[str, Any], prev: Optional[dict[str, Any]]) -> None:
-        """同一方向下评分跌破入场阈值时发送一次操作提醒，不改变策略方向。"""
-        if not prev:
-            return
-        cfg = self.config.data()["notify"]["email"]
-        if (
-            not cfg.get("enabled")
-            or not cfg.get("action_reminders", True)
-            or not self._email_ready(cfg)
-        ):
-            return
-        event = {
-            "kind": "weakening",
-            "signal": copy.deepcopy(sig),
-            "prev_side": prev.get("side") or "FLAT",
-            "prev_score": prev.get("score"),
-        }
-        try:
-            self._email_queue.put_nowait(event)
-        except asyncio.QueueFull:
-            log.warning("邮件队列已满，丢弃动能减弱提醒")
-
-    def _weakening_text(self, event: dict[str, Any]) -> tuple[str, str]:
-        sig = event.get("signal") or {}
-        side = str(sig.get("side") or "FLAT")
-        side_text = SIDES.get(side, side)
-        symbol = str(sig.get("symbol") or self.market.symbol or "ETH_USDT")
-        interval = str(sig.get("interval") or "5m").upper()
-        score = float(sig.get("score") or 0)
-        threshold = float(sig.get("threshold") or 0)
-        try:
-            prev_score = float(event.get("prev_score")) if event.get("prev_score") is not None else None
-        except (TypeError, ValueError):
-            prev_score = None
-        price = float(sig.get("price") or self.market.last_price or 0)
-        regime = sig.get("regime") or {}
-        trend = regime.get("trend") or "未知"
-        volatility = regime.get("volatility") or "未知"
-        bar_open = int(sig.get("bar_time") or sig.get("time") or 0)
-        bar_close = int(sig.get("bar_close_time") or 0)
-        if bar_open and not bar_close:
-            bar_close = bar_open + INTERVAL_SECONDS.get(interval, 0)
-
-        if side == "LONG":
-            action = "已有仓位：收紧止损、考虑分批止盈；空仓：暂不追多。"
-        elif side == "SHORT":
-            action = "已有仓位：收紧止损、考虑分批止盈；空仓：暂不追空。"
-        else:
-            action = "暂不新开仓，等待下一根 K 线确认。"
-        prev_text = f"{prev_score:+.1f} → " if prev_score is not None else ""
-        lines = [
-            "持仓方向未变，但综合评分已跌破入场阈值。",
-            "",
-            f"交易对：{symbol}",
-            f"周期：{interval}",
-            f"当前方向：{side_text}（迟滞状态）",
-            f"综合评分：{prev_text}{score:+.1f}（入场阈值 ±{threshold:.0f}）",
-            f"K 线区间：{self._fmt_timestamp(bar_open)} → {self._fmt_timestamp(bar_close)}",
-            f"K 线收盘价（信号价）：{price:,.2f}",
-            f"市场状态：{trend} / {volatility}",
-            "",
-            f"建议操作：{action}",
-            "说明：这是强度提醒，不会自动改变策略方向；只有评分继续跨过退出条件或反向阈值时，才会正式转中性/反向。",
-            "这是策略台自动发送的操作提醒，不构成投资建议。",
-        ]
-        move_text = {"LONG": "多头", "SHORT": "空头"}.get(side, side_text)
-        subject = f"[{symbol}] 操作提醒：{move_text}动能减弱"
-        return subject[:120], "\n".join(lines)
-
-    def _alert_email_text(self, alert: dict[str, Any]) -> tuple[str, str]:
-        level = str(alert.get("level") or "info")
-        kind = str(alert.get("kind") or "alert")
-        kind_text = {"trade": "成交", "risk": "风控", "price": "价格", "rsi": "RSI"}.get(kind, "告警")
-        symbol = str(self.market.symbol or "ETH_USDT")
-        price = float(self.market.last_price or 0)
-        ts = self._fmt_timestamp(alert.get("ts") or time.time())
-        subject = f"[{symbol}] {TITLES.get(level, '操作提醒')}：{kind_text}"
-        body = "\n".join([
-            str(alert.get("message") or ""),
-            "",
-            f"交易对：{symbol}",
-            f"当前价格：{price:,.2f}",
-            f"触发时间：{ts}",
-            "",
-            "请到策略台核对持仓、止损与账户风险。",
-            "这是策略台自动发送的操作提醒，不构成投资建议。",
-        ])
-        return subject[:120], body
-
-    async def _send_email_event(self, event: dict[str, Any]) -> None:
-        kind = str(event.get("kind") or "recommendation")
-        if kind == "alert":
-            subject, body = self._alert_email_text(event.get("alert") or {})
-        elif kind == "weakening":
-            subject, body = self._weakening_text(event)
-        else:
-            subject, body = self._recommendation_text(event)
-        await self._deliver_email(event, subject, body)
-
-    async def _deliver_email(self, event: dict[str, Any], subject: str, body: str) -> bool:
+    async def _send_recommendation_event(self, event: dict[str, Any]) -> None:
         cfg = self.config.data()["notify"]["email"]
         if not cfg.get("enabled") or not self._email_ready(cfg):
-            return False
-        last_exc: Optional[Exception] = None
-        for attempt in range(3):
-            try:
-                ms = await asyncio.to_thread(self._smtp_send, dict(cfg), subject, body)
-                self.email_sent += 1
-                self.email_last_ok = time.time()
-                self.email_last_latency_ms = ms
-                self.email_last_error = ""
-                delay = float((event.get("signal") or {}).get("evaluation_delay") or 0)
-                log.info("操作提醒邮件已发送: %s（收盘后 %.1f 秒）", subject, delay)
-                return True
-            except Exception as exc:  # noqa: BLE001
-                last_exc = exc
-                if attempt < 2:
-                    await asyncio.sleep(1.5 * (attempt + 1))
-        self.email_last_error = str(last_exc)[:300]
-        log.warning("操作提醒邮件发送失败（已重试 3 次）: %s", last_exc)
-        return False
+            return
+        subject, body = self._recommendation_text(event)
+        try:
+            ms = await asyncio.to_thread(self._smtp_send, dict(cfg), subject, body)
+            self.email_sent += 1
+            self.email_last_ok = time.time()
+            self.email_last_latency_ms = ms
+            self.email_last_error = ""
+            log.info("推荐变动邮件已发送: %s", subject)
+        except Exception as exc:  # noqa: BLE001
+            self.email_last_error = str(exc)[:300]
+            log.warning("推荐变动邮件发送失败: %s", exc)
 
     def _smtp_send(self, cfg: dict[str, Any], subject: str, body: str) -> int:
         host = str(cfg.get("smtp_host") or "").strip()

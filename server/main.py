@@ -88,9 +88,6 @@ async def _run_job(job_id: str, fn, *args, **kwargs) -> None:
 
 
 def _apply_runtime(cfg: dict[str, Any]) -> None:
-    previous_interval = (engine.last_signal or {}).get("interval")
-    if previous_interval and previous_interval != cfg["engine"]["interval"]:
-        engine.reset_signal_state()
     market.cfg = cfg
     market.symbol = cfg["symbol"]
     market.active_interval = cfg["engine"]["interval"]
@@ -190,7 +187,7 @@ async def put_config(patch: dict[str, Any]) -> dict[str, Any]:
     _apply_runtime(cfg)
     if not stop:
         try:
-            await engine.force_evaluate(notify_change=False)
+            await engine.force_evaluate()
         except Exception:  # noqa: BLE001
             log.exception("配置变更后评估失败")
     return {"ok": True, "config": _public_cfg(cfg)}
@@ -295,7 +292,7 @@ async def api_switch_symbol(payload: dict[str, Any]) -> dict[str, Any]:
     engine.reset_symbol_state()
     paper.add_alert("info", "system", f"已切换至 {sym}")
     try:
-        await engine.force_evaluate(notify_change=False)
+        await engine.force_evaluate()
     except Exception:  # noqa: BLE001
         log.exception("切换币种后首次评估失败")
     return {

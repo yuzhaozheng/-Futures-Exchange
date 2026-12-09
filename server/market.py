@@ -144,10 +144,8 @@ class MarketFeed:
             try:
                 now = time.time()
                 active = self.active_interval
-                order = ([active] if active in INTERVALS else []) + [iv for iv in INTERVALS if iv != active]
-                for iv in order:
-                    # 当前周期优先刷新，收盘后尽快拿到最终 K 线；非当前周期保持低频。
-                    every = 2.0 if iv == active else 30.0
+                for iv in INTERVALS:
+                    every = 4.0 if iv == active else 30.0
                     if now - self._last_rest.get(iv, 0) >= every:
                         await self._fetch_interval(iv, 600)
                 if now - self._last_rest.get("__meta", 0) >= 20:
@@ -226,13 +224,10 @@ class MarketFeed:
         elif channel == "futures.trades" and isinstance(result, list):
             for tr in result:
                 try:
-                    ts = int(tr.get("create_time") or time.time())
-                    if ts > 10_000_000_000:
-                        ts //= 1000
                     self.trades.append({
                         "price": float(tr["price"]),
                         "size": float(tr["size"]),
-                        "ts": ts,
+                        "ts": int(tr.get("create_time") or time.time()),
                     })
                 except (KeyError, TypeError, ValueError):
                     continue
@@ -275,22 +270,8 @@ class MarketFeed:
         rows = self.candles.get(interval) or []
         sec = INTERVAL_SEC.get(interval, 300)
         now = time.time()
-        closed = [c for c in rows if int(c["t"]) + sec <= now]
-        # REST 缓存可能还停留在收盘前几秒。最后一根在收盘后重新拉取前
-        # 不视为最终数据，避免用尚未走完的 K 线提前生成信号。
-        if closed:
-            last_close = int(closed[-1]["t"]) + sec
-            if self._last_rest.get(interval, 0.0) < last_close:
-                closed.pop()
+        closed = [c for c in rows if c["t"] + sec <= now + 1]
         return closed[-limit:]
-
-    def price_range_since(self, since_ts: float) -> tuple[float, float]:
-        """返回上次保护检查以来的成交价高低点，用于捕捉两次轮询间的插针。"""
-        cutoff = float(since_ts or 0.0)
-        prices = [float(t["price"]) for t in self.trades if float(t.get("ts") or 0) >= cutoff]
-        if not prices:
-            return self.last_price, self.last_price
-        return min(prices), max(prices)
 
     def book_imbalance(self) -> float:
         bid = sum(s for _, s in self.book.get("bids", [])[:20])

@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from typing import Any, Optional
@@ -21,8 +20,6 @@ from .market import INTERVAL_SEC, MarketFeed
 from .paper import PaperBroker, PaperError
 
 log = logging.getLogger("engine")
-SIGNAL_STATE_KEY = "engine_signal_v2"
-SIGNAL_STATE_VERSION = 1
 
 
 class Engine:
@@ -43,131 +40,13 @@ class Engine:
         self._task: Optional[asyncio.Task] = None
         self._armed = {"price_hi": True, "price_lo": True, "rsi_hi": True, "rsi_lo": True}
         self._live_task: Optional[asyncio.Task] = None
-        self._last_protection_ts = 0.0
         self._stopping = False
-
-    def reset_signal_state(self) -> None:
-        """清空信号比较基线，避免跨周期或跨币种误判为方向变动。"""
-        self.last_bar_t = 0
-        self.last_signal = None
-        self.last_eval_ts = 0.0
-        try:
-            self.paper.state_delete(SIGNAL_STATE_KEY)
-        except Exception:  # noqa: BLE001
-            log.debug("清理持久化信号状态失败", exc_info=True)
-
-    @staticmethod
-    def _signal_state_payload(sig: dict[str, Any], cfg: dict[str, Any], interval: str,
-                              symbol: str) -> dict[str, Any]:
-        keep = (
-            "time", "bar_time", "bar_close_time", "evaluated_at", "side", "raw_side",
-            "score", "threshold", "exit_threshold", "price", "interval", "ready",
-        )
-        return {
-            "version": SIGNAL_STATE_VERSION,
-            "symbol": symbol,
-            "interval": interval,
-            "threshold": float(cfg["engine"]["threshold"]),
-            "exit_threshold": float(cfg["engine"].get("exit_threshold", 0.0)),
-            "min_score_flip": float(cfg["engine"].get("min_score_flip", 0.0)),
-            "signal": {k: sig.get(k) for k in keep},
-        }
-
-    def _persist_signal_state(self, sig: dict[str, Any], cfg: dict[str, Any], interval: str) -> None:
-        if not sig.get("ready"):
-            return
-        payload = self._signal_state_payload(sig, cfg, interval, self.market.symbol)
-        try:
-            self.paper.state_set(SIGNAL_STATE_KEY, json.dumps(payload, ensure_ascii=False))
-        except Exception:  # noqa: BLE001
-            log.warning("持久化信号状态失败", exc_info=True)
-
-    def _restore_signal_state(self) -> None:
-        try:
-            raw = self.paper.state_get(SIGNAL_STATE_KEY, "")
-        except Exception:  # noqa: BLE001
-            log.debug("读取持久化信号状态失败", exc_info=True)
-            raw = ""
-        if not raw:
-            self._restore_recent_signal()
-            return
-        try:
-            payload = json.loads(raw)
-        except (TypeError, ValueError):
-            log.warning("持久化信号状态损坏，尝试从历史信号恢复")
-            self._restore_recent_signal()
-            return
-        cfg = self.config.data()
-        interval = cfg["engine"]["interval"]
-        try:
-            same_settings = (
-                int(payload.get("version") or 0) == SIGNAL_STATE_VERSION
-                and str(payload.get("symbol") or "") == str(self.market.symbol)
-                and str(payload.get("interval") or "") == str(interval)
-                and abs(float(payload.get("threshold") or 0) - float(cfg["engine"]["threshold"])) < 1e-9
-                and abs(float(payload.get("exit_threshold") or 0)
-                        - float(cfg["engine"].get("exit_threshold", 0.0))) < 1e-9
-                and abs(float(payload.get("min_score_flip") or 0)
-                        - float(cfg["engine"].get("min_score_flip", 0.0))) < 1e-9
-            )
-        except (TypeError, ValueError):
-            log.warning("持久化信号状态字段无效，尝试从历史信号恢复")
-            self._restore_recent_signal()
-            return
-        sig = payload.get("signal") or {}
-        if not same_settings or not isinstance(sig, dict) or not sig.get("side"):
-            self._restore_recent_signal()
-            return
-        self.last_signal = sig
-        self.last_bar_t = int(sig.get("bar_time") or 0)
-        self.last_eval_ts = float(sig.get("evaluated_at") or 0.0)
-        log.info("已恢复信号基线: %s %s %s", self.market.symbol, interval, sig.get("side"))
-
-    def _restore_recent_signal(self) -> None:
-        """兼容升级前没有 engine_signal_v2 的情况，从已记录信号恢复方向。"""
-        cfg = self.config.data()
-        interval = str(cfg["engine"]["interval"])
-        interval_sec = int(INTERVAL_SEC.get(interval, 300))
-        try:
-            rows = self.paper.recent_signals(200)
-        except Exception:  # noqa: BLE001
-            log.debug("读取历史信号失败", exc_info=True)
-            return
-        for row in rows:
-            if str(row.get("symbol") or "") != str(self.market.symbol):
-                continue
-            detail = row.get("detail") or {}
-            recorded_interval = str(detail.get("interval") or "")
-            if recorded_interval and recorded_interval != interval:
-                continue
-            ts = int(row.get("ts") or 0)
-            if not recorded_interval and (ts <= 0 or ts % interval_sec != 0):
-                continue
-            side = str(row.get("side") or "FLAT")
-            if side not in ("LONG", "SHORT", "FLAT"):
-                continue
-            self.last_signal = {
-                "time": ts,
-                "bar_time": ts,
-                "bar_close_time": ts + interval_sec,
-                "evaluated_at": float(ts + interval_sec),
-                "side": side,
-                "raw_side": side,
-                "score": row.get("score"),
-                "threshold": row.get("threshold"),
-                "exit_threshold": float(cfg["engine"].get("exit_threshold", 0.0)),
-                "price": row.get("price"),
-                "interval": interval,
-                "ready": True,
-            }
-            self.last_bar_t = ts
-            self.last_eval_ts = float(ts + interval_sec)
-            log.info("已从历史信号恢复基线: %s %s %s", self.market.symbol, interval, side)
-            return
 
     def reset_symbol_state(self) -> None:
         """切换币种后清空评估状态，避免拿旧币种的最后一根 K 线比较。"""
-        self.reset_signal_state()
+        self.last_bar_t = 0
+        self.last_signal = None
+        self.last_eval_ts = 0.0
         self.last_entry_ts = 0.0
         self.last_entry_bar_ts = 0
         self.auto_paused_reason = ""
@@ -175,7 +54,6 @@ class Engine:
         self._armed = {"price_hi": True, "price_lo": True, "rsi_hi": True, "rsi_lo": True}
 
     async def start(self) -> None:
-        self._restore_signal_state()
         self._task = asyncio.create_task(self._run(), name="engine-loop")
         self._live_task = asyncio.create_task(self._live_loop(), name="live-loop")
 
@@ -217,10 +95,7 @@ class Engine:
         price = self.market.last_price
 
         if price > 0:
-            now = time.time()
-            low, high = self.market.price_range_since(self._last_protection_ts)
-            self._last_protection_ts = now
-            closed = self.paper.check_protection(price, high=high, low=low)
+            closed = self.paper.check_protection(price)
             if closed:
                 pnl = sum(c["pnl"] for c in closed)
                 self.paper.add_alert(
@@ -238,66 +113,24 @@ class Engine:
                 await self._evaluate(rows, cfg, interval)
 
     # ---------------- 评估 ----------------
-    @staticmethod
-    def _signal_weakened(prev: Optional[dict[str, Any]], sig: dict[str, Any]) -> bool:
-        """同向持仓中，评分从入场阈值外跌回阈值内时触发一次操作提醒。"""
-        if not prev:
-            return False
-        prev_side = str(prev.get("side") or "FLAT")
-        if prev_side not in ("LONG", "SHORT") or str(sig.get("side") or "FLAT") != prev_side:
-            return False
-        try:
-            prev_score = abs(float(prev.get("score")))
-            score = abs(float(sig.get("score")))
-            threshold = float(sig.get("threshold") or 0)
-        except (TypeError, ValueError):
-            return False
-        return threshold > 0 and prev_score >= threshold > score
-
-    async def _evaluate(self, rows: list[dict[str, Any]], cfg: dict[str, Any], interval: str,
-                       *, notify_change: bool = True) -> None:
+    async def _evaluate(self, rows: list[dict[str, Any]], cfg: dict[str, Any], interval: str) -> None:
         def work():
             ctx = st.build_context(rows, cfg)
             return st.evaluate(ctx, cfg), ctx
 
         sig, ctx = await asyncio.to_thread(work)
-        evaluated_at = time.time()
-        bar_time = int(rows[-1]["t"])
-        bar_close_time = bar_time + INTERVAL_SEC.get(interval, 300)
-        sig["bar_time"] = bar_time
-        sig["bar_close_time"] = bar_close_time
-        sig["evaluated_at"] = evaluated_at
-        sig["evaluation_delay"] = round(max(0.0, evaluated_at - bar_close_time), 3)
+        sig["bar_time"] = int(rows[-1]["t"])
         sig["interval"] = interval
         sig["closed"] = True
         prev = self.last_signal
-        prev_side = str((prev or {}).get("side") or "FLAT")
-        sig["raw_side"] = sig.get("side")
-        if sig.get("ready", False):
-            sig["side"] = st.resolve_side(float(sig["score"]), prev_side, cfg)
-        else:
-            sig["side"] = "FLAT"
-        if sig["side"] in ("LONG", "SHORT") and sig.get("atr"):
-            sig["stop_loss"], sig["take_profit"] = R.build_protection(
-                sig["side"], float(sig["price"]), float(sig["atr"]),
-                float(cfg["risk"]["stop_atr_mult"]), float(cfg["risk"]["tp_rr"]),
-            )
-        else:
-            sig["stop_loss"] = None
-            sig["take_profit"] = None
         self.last_signal = sig
-        self.last_eval_ts = evaluated_at
+        self.last_eval_ts = time.time()
 
-        if not sig.get("ready", False):
-            self.auto_note = "指标预热中"
-            return
-
-        self._persist_signal_state(sig, cfg, interval)
         changed = prev is None or prev.get("side") != sig["side"]
         acted = False
         if changed:
             self.paper.record_signal(sig, acted=False, symbol=self.market.symbol)
-            if notify_change and cfg["alerts"].get("signal_alert") and prev is not None:
+            if cfg["alerts"].get("signal_alert") and prev is not None:
                 arrow = {"LONG": "转多", "SHORT": "转空", "FLAT": "转中性"}[sig["side"]]
                 level = "info" if sig["side"] == "FLAT" else "signal"
                 self.paper.add_alert(
@@ -305,29 +138,24 @@ class Engine:
                     f"综合信号{arrow} · 评分 {sig['score']:+.1f}（阈值 ±{sig['threshold']:.0f}）· "
                     f"价格 {sig['price']:,.2f} · {sig['regime']['trend']}",
                 )
-            if notify_change and prev is not None and self.notifier is not None:
+            if prev is not None and self.notifier is not None:
                 try:
                     await self.notifier.notify_recommendation_change(sig, prev)
                 except Exception:  # noqa: BLE001
                     log.exception("推荐变动邮件通知失败")
-        elif notify_change and self.notifier is not None and self._signal_weakened(prev, sig):
-            try:
-                await self.notifier.notify_signal_weakened(sig, prev)
-            except Exception:  # noqa: BLE001
-                log.exception("动能减弱邮件提醒失败")
         self._check_rsi_alerts(cfg)
         if cfg["engine"]["auto_trade"]:
             await self._auto_trade(sig, cfg)
         else:
             self.auto_note = "自动交易关闭"
 
-    async def force_evaluate(self, *, notify_change: bool = True) -> Optional[dict[str, Any]]:
+    async def force_evaluate(self) -> Optional[dict[str, Any]]:
         cfg = self.config.data()
         rows = self.market.closed_candles(cfg["engine"]["interval"], 800)
         if not rows:
             return None
         self.last_bar_t = rows[-1]["t"]
-        await self._evaluate(rows, cfg, cfg["engine"]["interval"], notify_change=notify_change)
+        await self._evaluate(rows, cfg, cfg["engine"]["interval"])
         return self.last_signal
 
     # ---------------- 自动交易（仅模拟盘） ----------------
@@ -393,22 +221,13 @@ class Engine:
 
         if decision.action in ("OPEN", "FLIP"):
             want = str(sig["side"])
-            direction = 1 if want == "LONG" else -1
-            atr_v = float(sig.get("atr") or 0)
-            if atr_v <= 0:
-                self.auto_note = "缺少 ATR，跳过自动开仓"
-                return
-            fill_price = R.apply_slip(price, direction, slip)
-            stop, take_profit = R.build_protection(
-                want, fill_price, atr_v,
-                float(cfg["risk"]["stop_atr_mult"]), float(cfg["risk"]["tp_rr"]),
-            )
+            stop = float(sig["stop_loss"])
             try:
                 p = self.paper.open_position(
                     side=want,
-                    price=fill_price,
+                    price=R.apply_slip(price, 1 if want == "LONG" else -1, slip),
                     stop=stop,
-                    take_profit=take_profit,
+                    take_profit=sig.get("take_profit"),
                     risk_pct=float(cfg["risk"]["risk_per_trade_pct"]),
                     leverage=float(cfg["paper"]["leverage"]),
                     strategy="composite",
@@ -419,7 +238,7 @@ class Engine:
                 self.last_entry_ts = time.time()
                 self.paper.add_alert(
                     "signal", "trade",
-                    f"模拟盘开{('多' if want == 'LONG' else '空')} {p['qty']:.4f} {base} @ {fill_price:,.2f}"
+                    f"模拟盘开{('多' if want == 'LONG' else '空')} {p['qty']:.4f} {base} @ {price:,.2f}"
                     f" · 止损 {stop:,.2f} · 评分 {float(sig['score']):+.1f}",
                 )
                 self.auto_note = f"已自动开仓 {want}"
